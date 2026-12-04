@@ -1,12 +1,14 @@
 # Supabase setup
 
-The storefront can run its local preview without Supabase. Shared customer accounts, carts, saved inspiration, and orders require a Supabase project.
+The storefront's local preview works without Supabase. Online accounts, shared carts, consultation requests, orders, payments, and delivery tracking require a configured Supabase project.
+
+## Configure Supabase
 
 1. Create a Supabase project.
-2. In the Supabase SQL Editor, run `supabase/schema.sql`.
-3. In `config.js`, set `supabase.url` to the project URL and `supabase.publishableKey` to the project's publishable key (or legacy anon key). These are browser-visible values; never put a `service_role` key in this site.
-4. Enable email/password sign-in in Supabase Authentication and set the site's account page as the allowed redirect URL.
-5. Register the atelier admin through the account page. Then grant that user admin access in the SQL Editor, replacing the example email:
+2. Run `supabase/schema.sql` in the project's SQL Editor. It is safe to rerun to apply the included updates.
+3. In `config.js`, set `supabase.url` and `supabase.publishableKey` using the project's browser-safe URL and publishable (or legacy anon) key. Never put a `service_role` key in this file.
+4. Enable email/password sign-in in Supabase Authentication and add the published site's account page to the allowed redirect URLs. Require email confirmation so payment requests use a confirmed address.
+5. Register the atelier admin through the account page. Grant the registered user admin access in the SQL Editor, replacing the example email:
 
    ```sql
    insert into public.admin_users (user_id)
@@ -14,10 +16,40 @@ The storefront can run its local preview without Supabase. Shared customer accou
    on conflict (user_id) do nothing;
    ```
 
-6. Publish the site. Sign in to the studio dashboard with the admin's Supabase account and connect GitHub as usual. The admin dashboard syncs priced storefront products to Supabase before they can be ordered.
+6. Publish the site. The studio dashboard syncs priced products to Supabase before customers can order them. Product prices entered in another supported currency are converted to NGN using the latest available CBN rates.
 
-Unpriced designs stay inquiry-only until a price is set in the product editor. Existing browser-only preview accounts and saved inspiration remain local to the device and do not migrate into Supabase. Customers must create a Supabase account for cross-device order history.
+## Configure checkout
 
-On the account page, selecting “Remember me” keeps the customer signed in on that device after the browser is closed. Leaving it unchecked limits the session to the current browser session.
+The Edge Functions use Deno and the Supabase CLI. From the repository directory:
 
-Orders are submitted on the website; payment is recorded manually by the admin. The status flow is placed, received, payment confirmed, shipped, delivered, or cancelled.
+```text
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
+supabase functions deploy exchange-rates
+supabase functions deploy create-payment
+supabase functions deploy flutterwave-webhook
+```
+
+Set these Edge Function secrets in the Supabase dashboard or with `supabase secrets set`:
+
+- `FLUTTERWAVE_SECRET_KEY`
+- `FLUTTERWAVE_WEBHOOK_SECRET_HASH`
+- `SITE_URL` (the published site's origin, for example `https://example.com`)
+
+Supabase supplies its URL and service keys to Edge Functions at runtime. Keep all secret keys server-side; never add them to `config.js`.
+
+In Flutterwave, configure the webhook URL as `https://YOUR_PROJECT_REF.supabase.co/functions/v1/flutterwave-webhook`, subscribe to successful charge events, and use the webhook secret hash configured above. Test checkout and webhook delivery with Flutterwave test credentials before switching to live credentials.
+
+Confirm with Flutterwave that your account can accept EUR, USD, and GBP. If Flutterwave declines a selected currency, checkout reports the error and the customer can choose NGN instead.
+
+The currency selector uses the CBN rate endpoint through the `exchange-rates` Edge Function. If the CBN rate feed or Supabase function is unavailable, the storefront falls back to NGN and disables other currencies until rates load.
+
+## Notifications and account behavior
+
+Paid consultations, payment confirmations, and order/tracking updates are queued in `notification_outbox` for the customer and `geeteee420@gmail.com`. **Email delivery is not active yet:** an email provider and sender function have not been selected or configured. Until that is done, requests and statuses are visible in the customer's online account and in the studio's online order dashboard; queued email messages remain pending.
+
+Customers must sign in to a confirmed online account before requesting a paid consultation or placing an order. They can choose an in-person meeting at the Lagos atelier or a video consultation. The consultation fee defaults to NGN 15,000 and can be changed by an admin in the online order dashboard. The current fee is converted to the selected supported currency at checkout. Custom-design reference photos are not uploaded with the request; customers can email them to the atelier after payment.
+
+Orders are paid through Flutterwave. A verified webhook confirms payment, records the transaction, clears the customer's online cart, and updates order history. Studio admins accept paid orders, enter courier and tracking details to mark them shipped, and confirm delivery. Customers can see payment and tracking updates in their online account.
+
+Existing browser-only preview accounts and saved inspiration remain local to the device and do not migrate into Supabase. On the account page, selecting “Remember me” keeps the customer signed in on that device after the browser is closed. Leaving it unchecked limits the session to the current browser session.

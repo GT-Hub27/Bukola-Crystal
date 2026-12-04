@@ -4,6 +4,13 @@
   var CFG = window.CRYSTAL_CONFIG || {};
   var keys = { customers: "crystal_customers", bookings: "crystal_bookings", events: "crystal_events", inspiration: "crystal_inspiration", captions: "crystal_captions", products: "crystal_products", story: "crystal_story", home: "crystal_home", accounts: "crystal_accounts", cart: "crystal_cart", rememberedEmail: "crystal_remembered_email" };
   var supabaseRememberKey = "crystal_remember_online_session";
+  var currencyPreferenceKey = "crystal_display_currency";
+  var supportedCurrencies = ["NGN", "EUR", "USD", "GBP"];
+  var selectedCurrency = "NGN";
+  var exchangeRates = { NGN: 1 };
+  var exchangeRateError = "";
+  var consultationFeeNgn = Number(CFG.consultationFeeNgn) || 15000;
+  var consultationFeeError = "";
   var publishedContent = {};
   var publishedContentLoaded = false;
   var publishedContentError = "";
@@ -275,12 +282,12 @@
   function loadSupabaseAccountData() {
     if (!supabaseClient || !supabaseUser) return Promise.resolve();
     return Promise.all([
-      supabaseClient.from("profiles").select("full_name, phone").eq("id", supabaseUser.id).maybeSingle(),
+      supabaseClient.from("profiles").select("full_name, phone, street_address, city, region, postal_code, country, measurement_unit, measurements").eq("id", supabaseUser.id).maybeSingle(),
       supabaseClient.from("saved_inspiration").select("product_id").eq("user_id", supabaseUser.id),
       supabaseClient.from("cart_items").select("product_id, quantity").eq("user_id", supabaseUser.id)
     ]).then(function (results) {
       results.forEach(function (result) { if (result.error) throw result.error; });
-      supabaseProfile = results[0].data || { full_name: "", phone: "" };
+      supabaseProfile = results[0].data || { full_name: "", phone: "", street_address: "", city: "", region: "", postal_code: "", country: "Nigeria", measurement_unit: "cm", measurements: {} };
       supabaseSavedIds = (results[1].data || []).map(function (row) { return row.product_id; });
       supabaseCartRows = results[2].data || [];
       updateCartBadge();
@@ -537,22 +544,6 @@
     events.push({ type: type, item: item || "", page: document.body.dataset.page || "", at: new Date().toISOString(), extra: extra || "" });
     return write(keys.events, events.slice(-5000));
   }
-  function whatsappUrl(message) {
-    return "https://wa.me/" + (CFG.whatsapp || "") + "?text=" + encodeURIComponent(message);
-  }
-  function recordAccessoryOrder(item) {
-    var account = currentAccount();
-    var customer = account ? account.name + " (" + account.email + ")" : "Guest (not signed in)";
-    if (!record("whatsapp_accessory_order_opened", item.name, customer)) {
-      window.alert("We couldn’t record this WhatsApp order click in this browser. You can still continue to WhatsApp.");
-    }
-  }
-  function accessoryOrderUrl(item) {
-    var discountedPrice = salePrice(item);
-    var currentPrice = discountedPrice === null ? Number(item.price || 0) : discountedPrice;
-    var priceText = formatPrice(currentPrice) + (discountedPrice === null ? "" : " (was " + formatPrice(item.price) + ")");
-    return whatsappUrl("Hello " + brand() + ", I’d like to order the " + item.name + " (" + priceText + ").");
-  }
   function saveCustomer(details, source) {
     var customers = read(keys.customers, []);
     var email = (details.email || "").trim().toLowerCase();
@@ -658,9 +649,102 @@
     }).join("");
   }
   function brand() { return CFG.brand || "Bukola Crystal Atelier"; }
+  function loadConsultationFee() {
+    if (!supabaseClient) return Promise.resolve(false);
+    return supabaseClient.from("site_settings")
+      .select("value")
+      .eq("key", "consultation_fee_ngn")
+      .single()
+      .then(function (result) {
+        if (result.error) throw result.error;
+        var fee = Number(result.data && result.data.value);
+        if (!Number.isFinite(fee) || fee <= 0) throw new Error("The consultation fee setting is invalid.");
+        consultationFeeNgn = fee;
+        consultationFeeError = "";
+        return true;
+      })
+      .catch(function (error) {
+        consultationFeeError = error.message || "The consultation fee is unavailable.";
+        console.error("Could not load consultation fee:", error);
+        return false;
+      });
+  }
+  function loadExchangeRates() {
+    try {
+      var savedCurrency = localStorage.getItem(currencyPreferenceKey);
+      if (supportedCurrencies.indexOf(savedCurrency) !== -1) selectedCurrency = savedCurrency;
+    } catch (error) {
+      exchangeRateError = "Currency preference storage is unavailable.";
+    }
+    if (!supabaseClient) {
+      selectedCurrency = "NGN";
+      exchangeRateError = exchangeRateError || "Configure Supabase to load current CBN exchange rates.";
+      return Promise.resolve(false);
+    }
+    return supabaseClient.functions.invoke("exchange-rates", { method: "GET" }).then(function (result) {
+      if (result.error) throw result.error;
+      var data = result.data;
+      if (!data || !data.rates || supportedCurrencies.some(function (currency) {
+        return !Number.isFinite(Number(data.rates[currency])) || Number(data.rates[currency]) <= 0;
+      })) {
+        throw new Error("The CBN exchange-rate response is incomplete.");
+      }
+      exchangeRates = data.rates;
+      exchangeRateError = "";
+      return true;
+    }).catch(function (error) {
+      exchangeRateError = error.message || "Current CBN exchange rates are unavailable.";
+      selectedCurrency = "NGN";
+      console.error("Could not load CBN exchange rates:", error);
+      return false;
+    });
+  }
+  function convertAmount(amount, fromCurrency, toCurrency) {
+    var amountNumber = Number(amount);
+    var fromRate = Number(exchangeRates[fromCurrency || "NGN"]);
+    var toRate = Number(exchangeRates[toCurrency || "NGN"]);
+    if (!Number.isFinite(amountNumber) || !Number.isFinite(fromRate) || !Number.isFinite(toRate) || toRate <= 0) return null;
+    return amountNumber * fromRate / toRate;
+  }
+  function formatPrice(value) {
+    var currency = exchangeRates[selectedCurrency] ? selectedCurrency : "NGN";
+    var amount = convertAmount(value, "NGN", currency);
+    if (amount === null) {
+      currency = "NGN";
+      amount = Number(value);
+    }
+    return new Intl.NumberFormat(currency === "NGN" ? "en-NG" : "en", {
+      style: "currency",
+      currency: currency,
+      maximumFractionDigits: currency === "NGN" ? 0 : 2
+    }).format(amount);
+  }
+  function formatPaymentAmount(value, currency) {
+    var code = supportedCurrencies.indexOf(currency) !== -1 ? currency : "NGN";
+    return new Intl.NumberFormat(code === "NGN" ? "en-NG" : "en", {
+      style: "currency",
+      currency: code,
+      maximumFractionDigits: code === "NGN" ? 0 : 2
+    }).format(Number(value));
+  }
+  function paymentMethodsMarkup() {
+    var paystackUnavailable = selectedCurrency !== "NGN";
+    return '<fieldset class="payment-methods"><legend>Choose payment method</legend><label class="payment-method"><input type="radio" name="paymentProvider" value="flutterwave" checked><span><b>Flutterwave</b><small>Secure online checkout</small></span></label><label class="payment-method' + (paystackUnavailable ? " is-unavailable" : "") + '"><input type="radio" name="paymentProvider" value="paystack"' + (paystackUnavailable ? " disabled" : "") + '><span><b>Paystack</b><small>' + (paystackUnavailable ? "Available for NGN checkout only" : "Secure NGN checkout") + '</small></span></label><label class="payment-method is-unavailable"><input type="radio" name="paymentProvider" value="wise" disabled><span><b>Wise</b><small>Unavailable until Wise Platform is connected</small></span></label></fieldset>';
+  }
   function caption(item, field) {
     var captions = read(keys.captions, {});
     return captions[item.id] && captions[item.id][field] ? captions[item.id][field] : item[field];
+  }
+  function currencySelectorMarkup() {
+    var currencyNames = { NGN: "Nigerian naira", EUR: "Euro", USD: "US dollar", GBP: "British pound" };
+    var options = supportedCurrencies.map(function (currency) {
+      var isAvailable = currency === "NGN" || !!exchangeRates[currency];
+      return '<button class="currency-option" type="button" data-currency="' + currency + '"' + (currency === selectedCurrency ? ' aria-pressed="true"' : ' aria-pressed="false"') + (!isAvailable ? " disabled" : "") + '><span class="currency-option-code">' + currency + '</span><span class="currency-option-name">' + currencyNames[currency] + '</span><span class="currency-option-check" aria-hidden="true">✓</span></button>';
+    }).join("");
+    var hasUnavailableCurrencies = supportedCurrencies.some(function (currency) {
+      return currency !== "NGN" && !exchangeRates[currency];
+    });
+    return '<div class="currency-widget" id="currency-widget"><button class="currency-toggle" id="currency-toggle" type="button" aria-label="Choose pricing currency; currently ' + selectedCurrency + '" aria-controls="currency-menu" aria-expanded="false" title="Pricing currency: ' + selectedCurrency + '"><span class="currency-toggle-code">' + selectedCurrency + '</span></button><div class="currency-menu" id="currency-menu" role="group" aria-label="Pricing currency options" hidden><p class="currency-menu-title">Prices shown in</p>' + options + (hasUnavailableCurrencies ? '<p class="currency-menu-note">Some currencies are temporarily unavailable.</p>' : "") + '</div></div>';
   }
 
   function header() {
@@ -682,6 +766,51 @@
     var host = $("#site-header");
     if (!host) return;
     host.innerHTML = '<div class="nav-wrap">' + logo + '<nav class="main-nav" aria-label="Main navigation">' + navLinks + '</nav><div class="nav-actions"><a class="nav-signup" href="signup.html">A note from us ✧</a><button class="nav-menu" type="button" aria-label="Open menu" aria-expanded="false">☰</button></div></div><nav class="mobile-nav" aria-label="Mobile navigation">' + navLinks + '<a href="signup.html">Sign up for atelier notes</a></nav>';
+    var existingCurrencyWidget = $("#currency-widget");
+    if (existingCurrencyWidget) existingCurrencyWidget.remove();
+    var currencyContainer = document.createElement("div");
+    currencyContainer.innerHTML = currencySelectorMarkup();
+    document.body.appendChild(currencyContainer.firstElementChild);
+    var currencyWidget = $("#currency-widget");
+    var currencyToggle = $("#currency-toggle", currencyWidget);
+    var currencyMenu = $("#currency-menu", currencyWidget);
+    currencyToggle.addEventListener("click", function () {
+      var isOpen = currencyToggle.getAttribute("aria-expanded") === "true";
+      currencyToggle.setAttribute("aria-expanded", String(!isOpen));
+      currencyMenu.hidden = isOpen;
+    });
+    $$(".currency-option", currencyWidget).forEach(function (option) {
+      option.addEventListener("click", function () {
+        var nextCurrency = option.getAttribute("data-currency");
+        if (supportedCurrencies.indexOf(nextCurrency) === -1 || !exchangeRates[nextCurrency]) return;
+        if (nextCurrency === selectedCurrency) {
+          currencyMenu.hidden = true;
+          currencyToggle.setAttribute("aria-expanded", "false");
+          return;
+        }
+        try {
+          localStorage.setItem(currencyPreferenceKey, nextCurrency);
+        } catch (error) {
+          window.alert("Your currency preference could not be saved in this browser.");
+          return;
+        }
+        selectedCurrency = nextCurrency;
+        window.location.reload();
+      });
+    });
+    document.addEventListener("click", function (event) {
+      if (!currencyWidget.contains(event.target)) {
+        currencyMenu.hidden = true;
+        currencyToggle.setAttribute("aria-expanded", "false");
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && currencyToggle.getAttribute("aria-expanded") === "true") {
+        currencyMenu.hidden = true;
+        currencyToggle.setAttribute("aria-expanded", "false");
+        currencyToggle.focus();
+      }
+    });
     var menu = $(".nav-menu", host);
     menu.addEventListener("click", function () {
       var panel = $(".mobile-nav", host);
@@ -695,7 +824,7 @@
     var host = $("#site-footer");
     if (!host) return;
     var instagram = CFG.instagram || "https://www.instagram.com/";
-    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a></div><div class="footer-column"><b>Let’s talk</b><a href="book.html">Book a fitting</a><a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email the atelier</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span><a href="https://wa.me/' + escapeHtml(CFG.whatsapp || "") + '" target="_blank" rel="noopener noreferrer">WhatsApp us ↗</a></div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
+    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a></div><div class="footer-column"><b>Let’s talk</b><a href="book.html">Book a fitting</a><a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email the atelier</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
   }
 
   function accessoryArtwork(item) {
@@ -712,9 +841,6 @@
     return regularPrice > 0 && Number.isFinite(discountedPrice) && discountedPrice >= 0 && discountedPrice < regularPrice
       ? discountedPrice
       : null;
-  }
-  function formatPrice(value) {
-    return "₦" + Number(value).toLocaleString("en-NG");
   }
   function productPriceMarkup(item) {
     var discountedPrice = salePrice(item);
@@ -874,7 +1000,7 @@
       var item = productById(row.product_id);
       var label = item ? item.name : "Product unavailable";
       var unitPrice = item && hasProductPrice(item) ? formatPrice(effectiveProductPrice(item)) : "Unavailable";
-      return '<article class="account-cart-row"><div class="account-cart-product"><b>' + escapeHtml(label) + '</b><span>' + escapeHtml(unitPrice) + ' each</span></div><div class="cart-quantity-control"><button type="button" data-cart-change="-1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Decrease quantity">−</button><span>' + Number(row.quantity) + '</span><button type="button" data-cart-change="1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Increase quantity">+</button></div><button class="cart-remove" type="button" data-cart-remove="' + escapeHtml(row.product_id) + '">Remove</button></article>';
+      return '<article class="account-cart-row"><div class="account-cart-product"><b>' + escapeHtml(label) + '</b><span>' + escapeHtml(unitPrice) + ' each</span>' + (item ? '<small class="fulfillment-label fulfillment-' + productFulfillmentStatus(item, accessories.indexOf(item) !== -1) + '">' + productFulfillmentLabel(item, accessories.indexOf(item) !== -1) + '</small>' : "") + '</div><div class="cart-quantity-control"><button type="button" data-cart-change="-1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Decrease quantity">−</button><span>' + Number(row.quantity) + '</span><button type="button" data-cart-change="1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Increase quantity">+</button></div><button class="cart-remove" type="button" data-cart-remove="' + escapeHtml(row.product_id) + '">Remove</button></article>';
     }).join("") + '</div><div class="account-cart-total"><span>Subtotal</span><b>' + formatPrice(cartSubtotal(rows)) + '</b></div>';
   }
   function setupCommerceEvents() {
@@ -916,8 +1042,18 @@
     if (!Number.isInteger(quantity) || quantity < 0) return "";
     return quantity === 0 ? "Out of stock" : quantity + " in stock";
   }
+  function productFulfillmentStatus(item, isAccessory) {
+    if (item && (item.fulfillmentStatus === "ready_to_ship" || item.fulfillmentStatus === "made_to_order")) {
+      return item.fulfillmentStatus;
+    }
+    return isAccessory ? "ready_to_ship" : "made_to_order";
+  }
+  function productFulfillmentLabel(item, isAccessory) {
+    return productFulfillmentStatus(item, isAccessory) === "ready_to_ship" ? "Ready to ship" : "Made to order";
+  }
   function productDetailsMarkup(item, isAccessory) {
-    var details = '<p class="work-for product-price">' + productPriceMarkup(item) + (isAccessory ? ' <b>· Made with care</b>' : "") + '</p>';
+    var status = productFulfillmentStatus(item, isAccessory);
+    var details = '<p class="work-for product-price">' + productPriceMarkup(item) + (isAccessory ? ' <b>· Made with care</b>' : "") + '</p><p class="work-for product-spec"><span class="fulfillment-label fulfillment-' + status + '">' + productFulfillmentLabel(item, isAccessory) + '</span></p>';
     if (!isAccessory && item.recipient) details += '<p class="work-for"><b>Made for:</b> ' + escapeHtml(caption(item, "recipient")) + '</p>';
     var sizes = productSizes(item);
     if (sizes.length) details += '<p class="work-for product-spec"><b>Sizes:</b> ' + escapeHtml(sizes.join(", ")) + '</p>';
@@ -956,13 +1092,13 @@
     }
     $$(".work-card:not(.worn-saved-card)").forEach(function (element) {
       element.addEventListener("click", function (event) {
-        if (event.target.closest("[data-save], [data-accessory-order], [data-cart-add]")) return;
+        if (event.target.closest("[data-save], [data-cart-add]")) return;
         var id = element.dataset.item;
         var isAccessory = element.dataset.accessory === "true";
         openItem(id, isAccessory);
       });
       element.addEventListener("keydown", function (event) {
-        if ((event.key === "Enter" || event.key === " ") && !event.target.closest("[data-save], [data-accessory-order], [data-cart-add]")) {
+        if ((event.key === "Enter" || event.key === " ") && !event.target.closest("[data-save], [data-cart-add]")) {
           event.preventDefault();
           openItem(element.dataset.item, element.dataset.accessory === "true");
         }
@@ -1089,10 +1225,10 @@
   function renderCollectionEvents() {
     $$(".work-card:not(.worn-saved-card)").forEach(function (element) {
       element.addEventListener("click", function (event) {
-        if (!event.target.closest("[data-save], [data-accessory-order], [data-cart-add]")) openItem(element.dataset.item, element.dataset.accessory === "true");
+        if (!event.target.closest("[data-save], [data-cart-add]")) openItem(element.dataset.item, element.dataset.accessory === "true");
       });
       element.addEventListener("keydown", function (event) {
-        if ((event.key === "Enter" || event.key === " ") && !event.target.closest("[data-save], [data-accessory-order], [data-cart-add]")) {
+        if ((event.key === "Enter" || event.key === " ") && !event.target.closest("[data-save], [data-cart-add]")) {
           event.preventDefault();
           openItem(element.dataset.item, element.dataset.accessory === "true");
         }
@@ -1102,12 +1238,6 @@
       button.addEventListener("click", function (event) {
         event.stopPropagation();
         toggleInspiration(button.dataset.save);
-      });
-    });
-    $$("[data-accessory-order]").forEach(function (link) {
-      link.addEventListener("click", function () {
-        var item = accessories.find(function (entry) { return entry.id === link.dataset.accessoryOrder; });
-        if (item) recordAccessoryOrder(item);
       });
     });
   }
@@ -1280,10 +1410,12 @@
         return '<button class="modal-thumb' + (index === 0 ? " active" : "") + '" type="button" data-gallery-src="' + escapeHtml(src) + '" aria-label="Show picture ' + (index + 1) + '"><img src="' + escapeHtml(src) + '" alt=""></button>';
       }).join("") + "</div>"
       : "";
-    var itemAction = isAccessory ? "I’d love to order the " + item.name + " (₦" + item.price.toLocaleString("en-NG") + ")." : "I’d love to create a custom look inspired by " + item.name + ".";
-    var action = isAccessory ? "Ask about this piece" : "Make a look like this";
+    var action = "Make a look like this";
     var recommendations = isAccessory ? [] : accessoryPairings(item);
-    root.innerHTML = '<div class="modal-backdrop" role="presentation"><section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" type="button" aria-label="Close">×</button><div class="modal-gallery"><div class="modal-image">' + mainImage + '</div>' + thumbnails + '</div><div class="modal-copy"><p class="eyebrow">' + escapeHtml(item.category) + (isAccessory ? " · HAND FINISHED" : " · A CUSTOM LOOK") + '</p><h2 class="work-title" id="modal-title">' + escapeHtml(item.name) + '</h2><p class="work-tagline">“' + escapeHtml(caption(item, "tagline")) + '”</p>' + (isAccessory ? '<p>₦' + Number(item.price || 0).toLocaleString("en-NG") + '</p>' : '<p class="work-for"><b>Made for:</b> ' + escapeHtml(caption(item, "recipient")) + '</p>') + '<p>' + escapeHtml(item.description || "A thoughtful finishing touch, made to bring your look together.") + '</p><a class="button" href="' + (isAccessory ? whatsappUrl("Hello " + brand() + ", " + itemAction) : "design.html?inspiration=" + encodeURIComponent(item.name)) + '" ' + (isAccessory ? 'target="_blank" rel="noopener noreferrer"' : "") + '>' + action + ' <span>↗</span></a><button class="modal-save" id="modal-save" data-item="' + escapeHtml(id) + '" aria-pressed="' + isSaved + '">' + (isSaved ? "♥ Saved to your inspiration" : "♡ Add to your inspiration") + '</button></div>' + (recommendations.length ? '<section class="modal-related"><div class="section-heading"><div><p class="eyebrow">A LOVELY PAIRING</p><h3>Accessories to complete the look.</h3></div><a class="text-link" href="accessories.html">See all <span>↗</span></a></div><div class="work-grid related-grid">' + recommendations.map(function (entry) { return card(entry, true, "GOES WITH YOUR LOOK"); }).join("") + '</div></section>' : "") + '</section></div>';
+    var primaryAction = isAccessory
+      ? cartButtonMarkup(item)
+      : '<a class="button" href="design.html?inspiration=' + encodeURIComponent(item.name) + '">' + action + ' <span>↗</span></a>';
+    root.innerHTML = '<div class="modal-backdrop" role="presentation"><section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" type="button" aria-label="Close">×</button><div class="modal-gallery"><div class="modal-image">' + mainImage + '</div>' + thumbnails + '</div><div class="modal-copy"><p class="eyebrow">' + escapeHtml(item.category) + (isAccessory ? " · HAND FINISHED" : " · A CUSTOM LOOK") + '</p><h2 class="work-title" id="modal-title">' + escapeHtml(item.name) + '</h2><p class="work-tagline">“' + escapeHtml(caption(item, "tagline")) + '”</p>' + (isAccessory ? '<p>₦' + Number(item.price || 0).toLocaleString("en-NG") + '</p>' : '<p class="work-for"><b>Made for:</b> ' + escapeHtml(caption(item, "recipient")) + '</p>') + '<p>' + escapeHtml(item.description || "A thoughtful finishing touch, made to bring your look together.") + '</p>' + primaryAction + '<button class="modal-save" id="modal-save" data-item="' + escapeHtml(id) + '" aria-pressed="' + isSaved + '">' + (isSaved ? "♥ Saved to your inspiration" : "♡ Add to your inspiration") + '</button></div>' + (recommendations.length ? '<section class="modal-related"><div class="section-heading"><div><p class="eyebrow">A LOVELY PAIRING</p><h3>Accessories to complete the look.</h3></div><a class="text-link" href="accessories.html">See all <span>↗</span></a></div><div class="work-grid related-grid">' + recommendations.map(function (entry) { return card(entry, true, "GOES WITH YOUR LOOK"); }).join("") + '</div></section>' : "") + '</section></div>';
     var modalPriceDetails = $$(".modal-copy > p", root)[2];
     if (modalPriceDetails) {
       var productDetails = document.createElement("div");
@@ -1307,19 +1439,13 @@
     var backdrop = $(".modal-backdrop", root);
     $(".modal-close", root).addEventListener("click", closeModal);
     backdrop.addEventListener("click", function (event) { if (event.target === backdrop) closeModal(); });
-    if (hasProductPrice(item) && productStockLimit(item) > 0) {
+    if (!isAccessory && hasProductPrice(item) && productStockLimit(item) > 0) {
       var addToBag = document.createElement("button");
       addToBag.className = "add-to-cart-button modal-add-to-cart";
       addToBag.type = "button";
       addToBag.dataset.cartAdd = item.id;
       addToBag.textContent = "Add to bag";
       $("#modal-save", root).before(addToBag);
-    }
-    if (isAccessory) {
-      var orderLink = $(".modal-copy > a.button", root);
-      orderLink.href = accessoryOrderUrl(item);
-      orderLink.dataset.accessoryOrder = item.id;
-      orderLink.addEventListener("click", function () { recordAccessoryOrder(item); });
     }
     $("#modal-save", root).addEventListener("click", function () { toggleInspiration(id); });
     $$("[data-gallery-src]", root).forEach(function (button) {
@@ -1362,7 +1488,11 @@
   function protectRequestForm(form) {
     if (!form) return false;
     var gate = form.parentNode.querySelector("[data-auth-gate]");
-    var account = currentAccount();
+    var account = supabaseUser ? {
+      name: (supabaseProfile && supabaseProfile.full_name) || (supabaseUser.user_metadata && supabaseUser.user_metadata.full_name) || "",
+      phone: (supabaseProfile && supabaseProfile.phone) || (supabaseUser.user_metadata && supabaseUser.user_metadata.phone) || "",
+      email: supabaseUser.email || ""
+    } : null;
     if (account) {
       if (gate) gate.remove();
       form.hidden = false;
@@ -1377,10 +1507,44 @@
       gate = document.createElement("section");
       gate.className = "auth-gate";
       gate.setAttribute("data-auth-gate", "");
-      gate.innerHTML = '<p class="eyebrow">A LITTLE STEP BEFORE WE BEGIN</p><h2>Sign in to continue.</h2><p>Create an account or sign in to request a fitting or send us a custom design idea.</p><a class="button" href="account.html?return=' + encodeURIComponent(destination) + '">Sign in or create an account <span>↗</span></a>';
+      gate.innerHTML = '<p class="eyebrow">A LITTLE STEP BEFORE WE BEGIN</p><h2>Sign in to continue.</h2><p>Paid consultations require an online account so your request and payment status can be saved securely. Create an account or sign in to continue.</p><a class="button" href="account.html?return=' + encodeURIComponent(destination) + '">Sign in or create an account <span>↗</span></a>';
       form.parentNode.insertBefore(gate, form);
     }
     return false;
+  }
+  function startConsultationPayment(form, request) {
+    var message = $(".form-message", form);
+    var submit = $('button[type="submit"]', form);
+    var provider = String(new FormData(form).get("paymentProvider") || "flutterwave");
+    if (consultationFeeError) {
+      message.textContent = "The consultation fee is unavailable right now. Please try again later.";
+      return;
+    }
+    if (!supabaseClient || !supabaseUser) {
+      message.textContent = "Sign in to your online account before paying for a consultation.";
+      return;
+    }
+    var checkoutWindow = window.open("about:blank", "_blank");
+    submit.disabled = true;
+    message.textContent = "Preparing secure payment…";
+    supabaseClient.functions.invoke("create-payment", {
+      body: { kind: "consultation", currency: selectedCurrency, provider: provider, request: request }
+    }).then(function (result) {
+      if (result.error) throw result.error;
+      if (!result.data || !result.data.checkout_url) throw new Error("The payment provider did not return a checkout link.");
+      if (checkoutWindow) {
+        checkoutWindow.opener = null;
+        checkoutWindow.location.href = result.data.checkout_url;
+        message.textContent = "Complete the " + formatPaymentAmount(result.data.amount, result.data.currency) + " consultation payment with " + (provider === "paystack" ? "Paystack" : "Flutterwave") + " in the new window.";
+      } else {
+        window.location.assign(result.data.checkout_url);
+      }
+    }).catch(function (error) {
+      if (checkoutWindow) checkoutWindow.close();
+      message.textContent = "We couldn’t start payment: " + error.message;
+    }).then(function () {
+      submit.disabled = false;
+    });
   }
   function setupForms() {
     var today = new Date();
@@ -1389,41 +1553,42 @@
 
     var bookingForm = $("#booking-form");
     if (bookingForm) {
+      var bookingPhoneLabel = bookingForm.elements.phone && bookingForm.elements.phone.closest("label");
+      if (bookingPhoneLabel && bookingPhoneLabel.firstChild) bookingPhoneLabel.firstChild.textContent = "Phone";
+      var bookingSubmit = $('button[type="submit"]', bookingForm);
+      bookingSubmit.innerHTML = 'Continue to consultation payment <span>↗</span>';
+      bookingSubmit.disabled = !!consultationFeeError;
+      var bookingFeeCopy = consultationFeeError
+        ? "The consultation fee is unavailable; requests cannot be submitted right now."
+        : "Consultation fee: " + escapeHtml(formatPrice(consultationFeeNgn)) + ". Payment is required to submit your request. Email notifications are not active until an email provider is configured.";
+      bookingSubmit.insertAdjacentHTML("beforebegin", '<label>Consultation method<select name="consultationMode"><option value="in_person">In person · Lagos atelier</option><option value="video_call">Video call · outside Nigeria or by preference</option></select></label>' + paymentMethodsMarkup() + '<p class="checkout-note">' + bookingFeeCopy + '</p>');
+      var bookingPromise = $(".booking-promise p");
+      if (bookingPromise) bookingPromise.innerHTML = "<b>A personal welcome</b><br>Your paid request will be saved in your online account. Email confirmations will begin after the atelier configures email delivery.";
+      var bookingFootnote = $(".form-footnote", bookingForm);
+      if (bookingFootnote) bookingFootnote.textContent = "Payment confirms your request. Check your online account for its status; email confirmations will begin after email delivery is configured.";
       protectRequestForm(bookingForm);
       bookingForm.addEventListener("submit", function (event) {
-      event.preventDefault();
-      if (!protectRequestForm(bookingForm)) return;
-      var form = new FormData(bookingForm);
-      var account = currentAccount();
-      var details = { name: String(form.get("name") || "").trim(), phone: String(form.get("phone") || "").trim(), email: account.email };
-      var day = String(form.get("date") || "");
-      var selected = new Date(day + "T00:00:00");
-      var message = $(".form-message", bookingForm);
-      if (!details.name || !details.phone || !day) { message.textContent = "Please add your name, phone number and a preferred date."; return; }
-      if (selected < new Date(today.getFullYear(), today.getMonth(), today.getDate())) { message.textContent = "Please choose a date from today onwards."; return; }
-      if (selected.getDay() === 0) { message.textContent = "We’re closed on Sundays. Please choose another day."; return; }
-      var customer = saveCustomer(details, "Fitting request");
-      if (!customer) { message.textContent = "We couldn’t save your details on this device. Please check your browser storage and try again."; return; }
-      var booking = {
-        id: "b-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        customerId: customer.id, name: details.name, phone: details.phone, email: details.email,
-        service: String(form.get("service") || ""), date: day, time: String(form.get("time") || ""),
-        notes: String(form.get("notes") || "").trim(), status: "Requested", createdAt: new Date().toISOString()
-      };
-      var bookings = read(keys.bookings, []);
-      bookings.unshift(booking);
-      if (!write(keys.bookings, bookings)) { message.textContent = "We couldn’t save the fitting request on this device. Please try again."; return; }
-      record("fitting_request", booking.service, booking.name);
-      var prettyDate = selected.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-      var text = "Hello " + brand() + ", I’d like to request a fitting.\nName: " + details.name + "\nPhone: " + details.phone + (details.email ? "\nEmail: " + details.email : "") + "\nService: " + booking.service + "\nPreferred date: " + prettyDate + "\nTime: " + booking.time + (booking.notes ? "\nNotes: " + booking.notes : "");
-      message.textContent = "Your request is saved for the atelier. WhatsApp will open so we can confirm your appointment.";
-      record("whatsapp_fitting_opened", booking.service);
-      window.open(whatsappUrl(text), "_blank", "noopener");
-      bookingForm.reset();
-      ["name", "phone", "email"].forEach(function (field) {
-        if (bookingForm.elements[field] && account[field]) bookingForm.elements[field].value = account[field];
-      });
-      dateInput.min = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+        event.preventDefault();
+        if (!protectRequestForm(bookingForm)) return;
+        var form = new FormData(bookingForm);
+        var day = String(form.get("date") || "");
+        var selected = new Date(day + "T00:00:00");
+        var message = $(".form-message", bookingForm);
+        if (!day) { message.textContent = "Please choose a preferred date."; return; }
+        if (selected < new Date(today.getFullYear(), today.getMonth(), today.getDate())) { message.textContent = "Please choose a date from today onwards."; return; }
+        if (selected.getDay() === 0) { message.textContent = "We’re closed on Sundays. Please choose another day."; return; }
+        startConsultationPayment(bookingForm, {
+          request_type: "fitting",
+          consultation_mode: String(form.get("consultationMode") || "in_person"),
+          name: String(form.get("name") || "").trim(),
+          phone: String(form.get("phone") || "").trim(),
+          preferred_date: day,
+          preferred_time: String(form.get("time") || ""),
+          details: {
+            service: String(form.get("service") || ""),
+            notes: String(form.get("notes") || "").trim()
+          }
+        });
       });
     }
 
@@ -1440,6 +1605,17 @@
 
     var customForm = $("#custom-form");
     if (customForm) {
+      var customPhoneLabel = customForm.elements.phone && customForm.elements.phone.closest("label");
+      if (customPhoneLabel && customPhoneLabel.firstChild) customPhoneLabel.firstChild.textContent = "Phone";
+      var customSubmit = $('button[type="submit"]', customForm);
+      customSubmit.innerHTML = 'Continue to consultation payment <span>↗</span>';
+      customSubmit.disabled = !!consultationFeeError;
+      var customFeeCopy = consultationFeeError
+        ? "The consultation fee is unavailable; requests cannot be submitted right now."
+        : "Consultation fee: " + escapeHtml(formatPrice(consultationFeeNgn)) + ". Payment is required to submit your request. Email notifications are not active until an email provider is configured.";
+      customSubmit.insertAdjacentHTML("beforebegin", '<label>Consultation method<select name="consultationMode"><option value="in_person">In person · Lagos atelier</option><option value="video_call">Video call · outside Nigeria or by preference</option></select></label>' + paymentMethodsMarkup() + '<p class="checkout-note">' + customFeeCopy + '</p>');
+      var referenceNote = $(".upload-label small", customForm);
+      if (referenceNote) referenceNote.innerHTML = 'Reference photos are not uploaded with this request. Email them to <a href="mailto:' + escapeHtml(CFG.email || "") + '">' + escapeHtml(CFG.email || "the atelier") + '</a> after payment.';
       protectRequestForm(customForm);
       var inspiredBy = new URLSearchParams(location.search).get("inspiration");
       var reference = works.find(function (item) { return item.name === inspiredBy; });
@@ -1451,18 +1627,26 @@
         event.preventDefault();
         if (!protectRequestForm(customForm)) return;
         var form = new FormData(customForm);
-        var name = String(form.get("name") || "").trim();
-        var phone = String(form.get("phone") || "").trim();
-        var account = currentAccount();
-        var email = account.email;
-        var customer = saveCustomer({ name: name, phone: phone, email: email }, "Custom design inquiry");
-        if (!customer) { $(".form-message", customForm).textContent = "We couldn’t save your details on this device. Please try again."; return; }
         var file = form.get("reference");
-        var text = "Hello " + brand() + ", I have an idea for a custom design.\nName: " + name + "\nPhone: " + phone + (email ? "\nEmail: " + email : "") + "\nWho it’s for: " + String(form.get("recipient") || "") + "\nPiece: " + String(form.get("piece") || "") + "\nOccasion: " + String(form.get("occasion") || "") + "\nMy idea: " + String(form.get("idea") || "") + (file && file.name ? "\nI’ll attach my reference picture here: " + file.name : "");
-        record("custom_design_inquiry", String(form.get("piece") || ""), name);
-        $(".form-message", customForm).textContent = "Your idea is ready. WhatsApp will open so we can dream it up together.";
-        window.open(whatsappUrl(text), "_blank", "noopener");
+        record("custom_design_inquiry", String(form.get("piece") || ""), String(form.get("name") || "").trim());
+        startConsultationPayment(customForm, {
+          request_type: "custom_design",
+          consultation_mode: String(form.get("consultationMode") || "in_person"),
+          name: String(form.get("name") || "").trim(),
+          phone: String(form.get("phone") || "").trim(),
+          details: {
+            recipient: String(form.get("recipient") || "").trim(),
+            piece: String(form.get("piece") || ""),
+            occasion: String(form.get("occasion") || "").trim(),
+            idea: String(form.get("idea") || "").trim(),
+            reference_file_name: file && file.name ? file.name : ""
+          }
+        });
       });
+    }
+    if (new URLSearchParams(location.search).get("payment") === "returned" && (bookingForm || customForm)) {
+      var activeMessage = $(".form-message", bookingForm || customForm);
+      if (activeMessage) activeMessage.textContent = "You returned from checkout. Payment is being verified; check your online account for the updated request status.";
     }
   }
   function setupSignupPopup() {
@@ -1787,7 +1971,7 @@
     if (!supabaseClient) {
       return '<div class="supabase-auth-note"><b>Online accounts are unavailable.</b> ' + escapeHtml(supabaseInitializationError || "Check the Supabase URL and publishable key in config.js.") + '</div>';
     }
-    return '<section class="supabase-auth-panel"><p class="eyebrow">SECURE ONLINE ACCOUNT · SYNCED ACROSS DEVICES</p><div class="supabase-auth-grid"><form class="paper-form" id="supabase-create-form"><h2>Create your online account</h2><label>Your name<input name="name" autocomplete="name" required></label><label>Phone or WhatsApp<input name="phone" type="tel" autocomplete="tel" required></label><label>Email address<input name="email" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button" type="submit">Create account <span>↗</span></button><p class="form-message" aria-live="polite"></p></form><form class="paper-form" id="supabase-login-form"><h2>Sign in to your online account</h2><label>Email address<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button" type="submit">Sign in <span>↗</span></button><p class="form-message" aria-live="polite"></p></form></div><p class="account-local-note">Online orders and saved inspiration sync across devices. Your old local preview account remains separate.</p></section>';
+    return '<section class="supabase-auth-panel"><p class="eyebrow">SECURE ONLINE ACCOUNT · SYNCED ACROSS DEVICES</p><div class="supabase-auth-grid"><form class="paper-form" id="supabase-create-form"><h2>Create your online account</h2><label>Your name<input name="name" autocomplete="name" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" required></label><label>Email address<input name="email" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button" type="submit">Create account <span>↗</span></button><p class="form-message" aria-live="polite"></p></form><form class="paper-form" id="supabase-login-form"><h2>Sign in to your online account</h2><label>Email address<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button" type="submit">Sign in <span>↗</span></button><p class="form-message" aria-live="polite"></p></form></div><p class="account-local-note">Online orders and saved inspiration sync across devices. Your old local preview account remains separate.</p></section>';
   }
   function activateSupabaseUser(user) {
     supabaseUser = user;
@@ -1861,6 +2045,7 @@
         kind: accessories.some(function (entry) { return entry.id === item.id; }) ? "accessory" : "design",
         price: hasProductPrice(item) ? Number(item.price) : null,
         salePrice: salePrice(item),
+        fulfillmentStatus: productFulfillmentStatus(item, accessories.indexOf(item) !== -1),
         image: item.image || ""
       };
     });
@@ -1903,14 +2088,154 @@
       cancelled: "Cancelled"
     }[status] || status;
   }
+  function cancellationDetailsMarkup(kind, item) {
+    var status = item.cancellation_status || "none";
+    var refundEligible = item.cancellation_refund_eligible === true;
+    if (status === "requested") {
+      return '<p class="cancellation-status"><b>Cancellation requested.</b> ' + (refundEligible ? "Your request is eligible for a full refund and is awaiting atelier review." : "This request is not eligible for a refund under the 24-hour policy and is awaiting atelier review.") + '</p>';
+    }
+    if (status === "approved") {
+      var resolution = item.payment_status === "refunded"
+        ? "Your refund has been recorded."
+        : (refundEligible ? "The atelier will issue your full refund and update this status." : "The payment is non-refundable because the request was made after 24 hours.");
+      return '<p class="cancellation-status"><b>Cancellation approved.</b> ' + resolution + '</p>';
+    }
+    if (status === "declined") {
+      return '<p class="cancellation-status">The atelier could not approve this cancellation. Please contact the studio if you need help.</p>';
+    }
+    if (item.payment_status !== "paid") return "";
+    if (kind === "order" && ["shipped", "delivered", "cancelled"].indexOf(item.status) !== -1) return "";
+    if (kind === "consultation" && ["completed", "cancelled"].indexOf(item.status) !== -1) return "";
+    var heading = kind === "order" ? "Request order cancellation" : "Request consultation cancellation";
+    var policy = kind === "order"
+      ? "Request within 24 hours of payment for a full refund. After 24 hours, cancellation may be approved without a refund. Orders can’t be cancelled after shipment."
+      : "Cancel within 24 hours of payment for a full refund. After 24 hours, the fee is non-refundable. Requests are reviewed by the atelier.";
+    return '<details class="cancellation-request"><summary>' + heading + '</summary><p>' + policy + '</p><form data-cancellation-request="' + kind + '" data-cancellation-id="' + escapeHtml(item.id) + '"><label>Reason<textarea name="reason" rows="2" maxlength="500" required></textarea></label><button class="admin-btn" type="submit">Send cancellation request</button><span class="form-message" aria-live="polite"></span></form></details>';
+  }
+  function adminCancellationMarkup(kind, item) {
+    var status = item.cancellation_status || "none";
+    if (status === "none") return "";
+    var eligible = item.cancellation_refund_eligible === true;
+    var details = item.cancellation_reason
+      ? '<p><b>Customer reason:</b> ' + escapeHtml(item.cancellation_reason) + '</p>'
+      : "";
+    if (status === "requested") {
+      var decision = '<button class="admin-btn" type="button" data-admin-cancellation-kind="' + kind + '" data-admin-cancellation-id="' + escapeHtml(item.id) + '" data-admin-cancellation-action="decline">Decline request</button><button class="admin-btn" type="button" data-admin-cancellation-kind="' + kind + '" data-admin-cancellation-id="' + escapeHtml(item.id) + '" data-admin-cancellation-action="approve">Approve cancellation</button>';
+      return '<section class="admin-cancellation-panel"><h4>Cancellation request awaiting review</h4>' + details + '<p>' + (eligible ? "Eligible for a full refund (requested within 24 hours of payment)." : "Not eligible for a refund under the 24-hour policy.") + '</p><div class="admin-order-actions">' + decision + '</div></section>';
+    }
+    if (status === "approved" && eligible && item.payment_status === "paid") {
+      return '<section class="admin-cancellation-panel"><h4>Cancellation approved · refund required</h4>' + details + '<p>Issue the full refund in ' + escapeHtml(item.payment_provider === "paystack" ? "Paystack" : item.payment_provider === "wise" ? "Wise" : "Flutterwave") + ', then record it here.</p><button class="admin-btn" type="button" data-admin-cancellation-kind="' + kind + '" data-admin-cancellation-provider="' + escapeHtml(item.payment_provider || "flutterwave") + '" data-admin-cancellation-id="' + escapeHtml(item.id) + '" data-admin-cancellation-action="refund">Mark refund processed</button></section>';
+    }
+    var statusText = status === "approved"
+      ? (item.payment_status === "refunded" ? "Cancellation approved · refund recorded." : "Cancellation approved · no refund is due under the 24-hour policy.")
+      : "Cancellation request declined.";
+    return '<section class="admin-cancellation-panel"><h4>' + statusText + '</h4>' + details + '</section>';
+  }
+  function customerProfileMarkup(profile, email) {
+    var measurements = profile.measurements && typeof profile.measurements === "object" ? profile.measurements : {};
+    var measurementFields = [
+      ["bust", "Bust"], ["waist", "Waist"], ["hip", "Hip"], ["shoulder", "Shoulder"],
+      ["sleeve", "Sleeve length"], ["dress_length", "Dress length"], ["height", "Height"]
+    ];
+    var measurementInputs = measurementFields.map(function (field) {
+      return '<label>' + field[1] + '<input name="measurement_' + field[0] + '" type="number" min="0.1" max="400" step="0.1" value="' + escapeHtml(measurements[field[0]] || "") + '"></label>';
+    }).join("");
+    return '<section class="account-profile"><div class="section-heading"><div><p class="eyebrow">YOUR DETAILS</p><h2>Customer profile</h2></div><span class="collection-count">Private to your account</span></div><form class="profile-form" id="customer-profile-form"><div class="profile-contact-grid"><label>Full name<input name="full_name" autocomplete="name" maxlength="120" value="' + escapeHtml(profile.full_name || "") + '" required></label><label>Email<input type="email" value="' + escapeHtml(email || "") + '" readonly></label><label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="40" value="' + escapeHtml(profile.phone || "") + '" required></label></div><h3>Saved delivery address</h3><div class="profile-address-grid"><label>Street address<input name="street_address" autocomplete="street-address" maxlength="240" value="' + escapeHtml(profile.street_address || "") + '"></label><label>City<input name="city" autocomplete="address-level2" maxlength="100" value="' + escapeHtml(profile.city || "") + '"></label><label>State / region<input name="region" autocomplete="address-level1" maxlength="100" value="' + escapeHtml(profile.region || "") + '"></label><label>Postal code<input name="postal_code" autocomplete="postal-code" maxlength="24" value="' + escapeHtml(profile.postal_code || "") + '"></label><label>Country<input name="country" autocomplete="country-name" maxlength="80" value="' + escapeHtml(profile.country || "Nigeria") + '" required></label></div><details class="profile-measurements"><summary>Optional made-to-measure measurements</summary><p>Enter measurements only if you would like the atelier to keep them for your requests. You can leave any field blank.</p><label>Units<select name="measurement_unit"><option value="cm"' + ((profile.measurement_unit || "cm") === "cm" ? " selected" : "") + '>Centimetres</option><option value="in"' + (profile.measurement_unit === "in" ? " selected" : "") + '>Inches</option></select></label><div class="profile-measurement-grid">' + measurementInputs + '</div></details><div class="product-form-actions"><button class="button" type="submit">Save profile <span>↗</span></button><span class="form-message" aria-live="polite"></span></div></form></section>';
+  }
+  function setupCustomerProfile(root) {
+    var form = $("#customer-profile-form", root);
+    if (!form) return;
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var data = new FormData(form);
+      var message = $(".form-message", form);
+      var button = $('button[type="submit"]', form);
+      var measurements = {};
+      var invalidMeasurements = false;
+      ["bust", "waist", "hip", "shoulder", "sleeve", "dress_length", "height"].forEach(function (key) {
+        var rawValue = String(data.get("measurement_" + key) || "").trim();
+        if (!rawValue) return;
+        var value = Number(rawValue);
+        if (!Number.isFinite(value) || value <= 0 || value > 400) {
+          invalidMeasurements = true;
+          return;
+        }
+        measurements[key] = value;
+      });
+      if (invalidMeasurements) {
+        message.textContent = "Enter measurements between 0.1 and 400, or leave the field blank.";
+        return;
+      }
+      var addressFields = ["street_address", "city", "region", "postal_code", "country"];
+      var profile = {
+        full_name: String(data.get("full_name") || "").trim(),
+        phone: String(data.get("phone") || "").trim(),
+        measurement_unit: String(data.get("measurement_unit") || "cm"),
+        measurements: measurements,
+        updated_at: new Date().toISOString()
+      };
+      addressFields.forEach(function (field) {
+        profile[field] = String(data.get(field) || "").trim();
+      });
+      if (!profile.full_name || !profile.phone || !profile.country) {
+        message.textContent = "Add your full name, phone, and country.";
+        return;
+      }
+      button.disabled = true;
+      message.textContent = "Saving your profile…";
+      supabaseClient.from("profiles").update(profile).eq("id", supabaseUser.id).select("id").single().then(function (result) {
+        if (result.error) throw result.error;
+        supabaseProfile = Object.assign({}, supabaseProfile || {}, profile);
+        message.textContent = "Your profile has been saved.";
+        var checkout = $("#checkout-form", root);
+        if (checkout) {
+          checkout.elements.name.value = profile.full_name;
+          checkout.elements.phone.value = profile.phone;
+          checkout.elements.address.value = [profile.street_address, profile.city, profile.region, profile.postal_code, profile.country].filter(Boolean).join(", ");
+        }
+      }).catch(function (error) {
+        message.textContent = "We couldn’t save your profile: " + error.message;
+      }).then(function () {
+        button.disabled = false;
+      });
+    });
+  }
+  function setupCancellationRequests(root) {
+    $$("[data-cancellation-request]", root).forEach(function (form) {
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var data = new FormData(form);
+        var message = $(".form-message", form);
+        var button = $('button[type="submit"]', form);
+        var kind = form.dataset.cancellationRequest;
+        var rpc = kind === "order" ? "request_order_cancellation" : "request_consultation_cancellation";
+        var idField = kind === "order" ? "p_order_id" : "p_consultation_id";
+        button.disabled = true;
+        message.textContent = "Sending your request…";
+        supabaseClient.rpc(rpc, {
+          [idField]: form.dataset.cancellationId,
+          p_reason: String(data.get("reason") || "").trim()
+        }).then(function (result) {
+          if (result.error) throw result.error;
+          renderSupabaseAccount(root);
+        }).catch(function (error) {
+          message.textContent = "We couldn’t send your cancellation request: " + error.message;
+          button.disabled = false;
+        });
+      });
+    });
+  }
   function renderSupabaseAccount(root) {
     root.innerHTML = '<div class="account-loading" role="status">Loading your online account…</div>';
     return Promise.all([
       loadSupabaseAccountData(),
-      supabaseClient.from("orders").select("id, status, customer_name, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, image, quantity, unit_price, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false })
+      supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, image, quantity, unit_price, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false }),
+      supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, preferred_date, preferred_time, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false })
     ]).then(function (results) {
       if (results[1].error) throw results[1].error;
+      if (results[2].error) throw results[2].error;
       var orders = results[1].data || [];
+      var consultations = results[2].data || [];
       var profile = supabaseProfile || {};
       var customerName = profile.full_name || (supabaseUser.user_metadata && supabaseUser.user_metadata.full_name) || supabaseUser.email || "there";
       var saved = savedInspirationItems(supabaseSavedIds);
@@ -1920,23 +2245,31 @@
         var timeline = (order.order_status_history || []).map(function (entry) {
           return '<li><span>' + escapeHtml(orderStatusLabel(entry.status)) + '</span><time>' + escapeHtml(formatDate(entry.created_at)) + '</time></li>';
         }).join("");
+        var trackingMarkup = order.tracking_number
+          ? '<p class="account-order-tracking">Courier: ' + escapeHtml(order.courier || "—") + ' · Tracking: ' + escapeHtml(order.tracking_number) + (order.tracking_url ? ' · <a href="' + escapeHtml(order.tracking_url) + '" target="_blank" rel="noopener noreferrer">Track delivery ↗</a>' : "") + "</p>"
+          : "";
+        var paymentMarkup = order.payment_status === "paid"
+          ? '<p class="account-order-payment">Paid with ' + (order.payment_provider === "paystack" ? "Paystack" : order.payment_provider === "wise" ? "Wise" : "Flutterwave") + ' · ' + escapeHtml(formatPaymentAmount(order.payment_amount, order.payment_currency)) + '</p>'
+          : order.payment_status === "refunded"
+            ? '<p class="account-order-payment">Refund recorded · ' + escapeHtml(formatPaymentAmount(order.payment_amount, order.payment_currency)) + '</p>'
+            : '<p class="account-order-payment">Payment pending</p>';
         return '<article class="account-order-card"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><ul class="account-order-items">' + items.map(function (item) {
-          return '<li><span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '</span><b>' + formatPrice(item.line_total) + '</b></li>';
-        }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div><details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
+          return '<li><span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span><b>' + formatPrice(item.line_total) + '</b></li>';
+        }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + cancellationDetailsMarkup("order", order) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
       }).join("") + '</div>' : '<p class="empty-state">Your order history will appear here after you place an order.</p>';
-      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ONLINE ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(customerName.split(" ")[0]) + '.</em></h1><p>Your bag, saved inspiration and order updates sync with your account.</p></div><button class="admin-btn" id="supabase-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a><a class="text-link" href="#cart-section">View your bag · <span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span></a></div>' + (supabaseAccountError ? '<p class="account-error" role="alert">' + escapeHtml(supabaseAccountError) + '</p>' : '') + '<section class="account-cart" id="cart-section"><div class="section-heading"><div><p class="eyebrow">YOUR BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span> items</span></div>' + cartRowsMarkup(supabaseCartRows) + (supabaseCartRows.length ? '<form class="checkout-form" id="checkout-form"><h3>Delivery details</h3><div class="form-pair"><label>Name<input name="name" autocomplete="name" value="' + escapeHtml(profile.full_name || customerName) + '" required></label><label>Phone or WhatsApp<input name="phone" type="tel" autocomplete="tel" value="' + escapeHtml(profile.phone || "") + '" required></label></div><label>Delivery address<textarea name="address" rows="3" autocomplete="street-address" required></textarea></label><p class="checkout-note">Payment is arranged directly with the atelier. Your order total is calculated from current product prices.</p><button class="button" type="submit">Place order <span>↗</span></button><p class="form-message" aria-live="polite"></p></form>' : '') + '</section><section class="account-orders"><div class="section-heading"><div><p class="eyebrow">YOUR PURCHASES</p><h2>Order history</h2></div><span class="collection-count">' + orders.length + (orders.length === 1 ? " order" : " orders") + '</span></div>' + orderMarkup + '</section><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Liked inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
-      $$(".work-card", root).forEach(function (element) {
-        var item = accessories.find(function (entry) { return entry.id === element.dataset.item; });
-        if (!item) return;
-        var orderLink = document.createElement("a");
-        orderLink.className = "button saved-accessory-order";
-        orderLink.href = accessoryOrderUrl(item);
-        orderLink.target = "_blank";
-        orderLink.rel = "noopener noreferrer";
-        orderLink.dataset.accessoryOrder = item.id;
-        orderLink.innerHTML = 'Ask on WhatsApp <span>↗</span>';
-        element.appendChild(orderLink);
-      });
+      var consultationMarkup = consultations.length ? consultations.map(function (consultation) {
+        var method = consultation.consultation_mode === "video_call" ? "Video consultation" : "In-person consultation";
+        var dateText = consultation.preferred_date ? " · " + escapeHtml(consultation.preferred_date) + (consultation.preferred_time ? " · " + escapeHtml(consultation.preferred_time) : "") : "";
+        return '<article class="account-order-card"><div class="account-order-heading"><h3>' + escapeHtml(consultation.request_type === "fitting" ? "Fitting" : "Custom design") + ' · ' + escapeHtml(consultation.status.replace(/_/g, " ")) + '</h3><time>' + escapeHtml(formatDate(consultation.created_at)) + '</time></div><p>' + method + dateText + '</p><p>Consultation payment: ' + (consultation.payment_status === "paid" ? (consultation.payment_provider === "paystack" ? "Paystack · " : consultation.payment_provider === "wise" ? "Wise · " : "Flutterwave · ") + escapeHtml(formatPaymentAmount(consultation.payment_amount, consultation.payment_currency)) : consultation.payment_status === "refunded" ? "Refund recorded" : "Pending") + '</p>' + cancellationDetailsMarkup("consultation", consultation) + '</article>';
+      }).join("") : '<p class="empty-state">Your consultation requests will appear here after payment.</p>';
+      var paymentNotice = new URLSearchParams(location.search).get("payment") === "returned"
+        ? '<p class="checkout-note" role="status">Checkout returned to the site. Payment is being verified; your order or consultation will update after confirmation. <button class="text-link" id="refresh-payment-status" type="button">Refresh status</button></p>'
+        : "";
+      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ONLINE ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(customerName.split(" ")[0]) + '.</em></h1><p>Your bag, saved inspiration and order updates sync with your account.</p></div><button class="admin-btn" id="supabase-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a><a class="text-link" href="#cart-section">View your bag · <span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span></a></div>' + customerProfileMarkup(profile, supabaseUser.email) + paymentNotice + (supabaseAccountError ? '<p class="account-error" role="alert">' + escapeHtml(supabaseAccountError) + '</p>' : '') + '<section class="account-cart" id="cart-section"><div class="section-heading"><div><p class="eyebrow">YOUR BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span> items</span></div>' + cartRowsMarkup(supabaseCartRows) + (supabaseCartRows.length ? '<form class="checkout-form" id="checkout-form"><h3>Delivery details</h3><div class="form-pair"><label>Name<input name="name" autocomplete="name" value="' + escapeHtml(profile.full_name || customerName) + '" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" value="' + escapeHtml(profile.phone || "") + '" required></label></div><label>Delivery address<textarea name="address" rows="3" autocomplete="street-address" required>' + escapeHtml([profile.street_address, profile.city, profile.region, profile.postal_code, profile.country].filter(Boolean).join(", ")) + '</textarea></label>' + paymentMethodsMarkup() + '<p class="checkout-note">Choose Flutterwave or Paystack for secure payment. Paystack is available in NGN only; Wise will be enabled after Wise Platform access is connected. Prices use current exchange rates and checkout charges in ' + escapeHtml(selectedCurrency) + '.</p><button class="button" type="submit">Pay and place order <span>↗</span></button><p class="form-message" aria-live="polite"></p></form>' : '') + '</section><section class="account-orders"><div class="section-heading"><div><p class="eyebrow">YOUR PURCHASES</p><h2>Order history</h2></div><span class="collection-count">' + orders.length + (orders.length === 1 ? " order" : " orders") + '</span></div>' + orderMarkup + '</section><section class="account-consultations"><div class="section-heading"><div><p class="eyebrow">YOUR APPOINTMENTS</p><h2>Consultations</h2></div><span class="collection-count">' + consultations.length + (consultations.length === 1 ? " request" : " requests") + '</span></div>' + consultationMarkup + '</section><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Liked inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
+      var refreshPaymentStatus = $("#refresh-payment-status", root);
+      if (refreshPaymentStatus) refreshPaymentStatus.addEventListener("click", function () { renderSupabaseAccount(root); });
+      setupCustomerProfile(root);
+      setupCancellationRequests(root);
       setupSupabaseCheckout(root);
       renderCollectionEvents();
       $("#supabase-signout", root).addEventListener("click", function () {
@@ -1961,26 +2294,44 @@
   function setupSupabaseCheckout(root) {
     var form = $("#checkout-form", root);
     if (!form) return;
+    var pendingOrderId = "";
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       var message = $(".form-message", form);
       var submit = $('button[type="submit"]', form);
       if (!supabaseCartRows.length) { message.textContent = "Your bag is empty."; return; }
+      var checkoutWindow = window.open("about:blank", "_blank");
       submit.disabled = true;
-      message.textContent = "Placing your order…";
+      message.textContent = "Preparing your secure checkout…";
       var data = new FormData(form);
-      supabaseClient.rpc("create_order", {
-        p_items: supabaseCartRows.map(function (row) { return { product_id: row.product_id, quantity: Number(row.quantity) }; }),
-        p_customer_name: String(data.get("name") || "").trim(),
-        p_phone: String(data.get("phone") || "").trim(),
-        p_shipping_address: String(data.get("address") || "").trim()
+      var provider = String(data.get("paymentProvider") || "flutterwave");
+      var orderPromise = pendingOrderId
+        ? Promise.resolve({ data: pendingOrderId })
+        : supabaseClient.rpc("create_order", {
+          p_items: supabaseCartRows.map(function (row) { return { product_id: row.product_id, quantity: Number(row.quantity) }; }),
+          p_customer_name: String(data.get("name") || "").trim(),
+          p_phone: String(data.get("phone") || "").trim(),
+          p_shipping_address: String(data.get("address") || "").trim()
+        });
+      orderPromise.then(function (result) {
+        if (result.error) throw result.error;
+        pendingOrderId = result.data;
+        return supabaseClient.functions.invoke("create-payment", {
+          body: { kind: "order", order_id: pendingOrderId, currency: selectedCurrency, provider: provider }
+        });
       }).then(function (result) {
         if (result.error) throw result.error;
-        message.textContent = "Order placed. You can follow each update in your order history.";
-        supabaseAccountError = "";
-        return renderSupabaseAccount(root);
+        if (!result.data || !result.data.checkout_url) throw new Error("The payment provider did not return a checkout link.");
+        if (checkoutWindow) {
+          checkoutWindow.opener = null;
+          checkoutWindow.location.href = result.data.checkout_url;
+          message.textContent = "Complete payment of " + formatPaymentAmount(result.data.amount, result.data.currency) + " with " + (provider === "paystack" ? "Paystack" : "Flutterwave") + " in the new window.";
+        } else {
+          window.location.assign(result.data.checkout_url);
+        }
       }).catch(function (error) {
-        message.textContent = "We couldn’t place your order: " + error.message;
+        if (checkoutWindow) checkoutWindow.close();
+        message.textContent = "We couldn’t start payment: " + error.message;
       }).then(function () {
         submit.disabled = false;
       });
@@ -2006,18 +2357,6 @@
       localCartSection.className = "account-cart";
       localCartSection.innerHTML = '<div class="section-heading"><div><p class="eyebrow">LOCAL PREVIEW BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(localCartRows()) + '</span> items</span></div>' + cartRowsMarkup(localCartRows()) + '<p class="account-local-note">This preview bag is saved only on this device. Sign in to an online account to place an order and sync order history.</p>';
       $(".account-shortcuts", root).insertAdjacentElement("afterend", localCartSection);
-      $$(".work-card", root).forEach(function (element) {
-        var item = accessories.find(function (entry) { return entry.id === element.dataset.item; });
-        if (!item) return;
-        var orderLink = document.createElement("a");
-        orderLink.className = "button saved-accessory-order";
-        orderLink.href = accessoryOrderUrl(item);
-        orderLink.target = "_blank";
-        orderLink.rel = "noopener noreferrer";
-        orderLink.dataset.accessoryOrder = item.id;
-        orderLink.innerHTML = 'Order on WhatsApp <span>↗</span>';
-        element.appendChild(orderLink);
-      });
       $("#account-signout", root).addEventListener("click", function () {
         clearLocalAccountSession();
         renderAccount();
@@ -2161,9 +2500,9 @@
       return { item: item, kind: activeKind };
     });
     var rows = products.map(function (entry) {
-      return '<tr><td>' + escapeHtml(entry.item.name) + '</td><td>' + (entry.kind === "design" ? "Custom design" : "Accessory") + '</td><td>' + escapeHtml(entry.item.category) + '</td><td><button class="admin-btn" type="button" data-product-edit="' + entry.kind + ':' + escapeHtml(entry.item.id) + '">Edit</button> <button class="admin-btn" type="button" data-product-delete="' + entry.kind + ':' + escapeHtml(entry.item.id) + '">Remove</button></td></tr>';
+      return '<tr><td>' + escapeHtml(entry.item.name) + '</td><td>' + (entry.kind === "design" ? "Custom design" : "Accessory") + '</td><td>' + escapeHtml(entry.item.category) + '</td><td>' + productFulfillmentLabel(entry.item, entry.kind === "accessory") + '</td><td><button class="admin-btn" type="button" data-product-edit="' + entry.kind + ':' + escapeHtml(entry.item.id) + '">Edit</button> <button class="admin-btn" type="button" data-product-delete="' + entry.kind + ':' + escapeHtml(entry.item.id) + '">Remove</button></td></tr>';
     }).join("");
-    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">KEEP THE COLLECTION CURRENT</p><h2>Add or edit products</h2><p class="catalog-help">Changes publish to the shared storefront through GitHub Pages. Use image paths in the site assets folder or HTTPS image URLs; uploaded images are added to the repository.</p><form id="product-form" class="product-form"><input type="hidden" name="id"><div class="product-editor-grid"><label>Product type<select name="kind"><option value="design">Custom design</option><option value="accessory">Accessory</option></select></label><label>Name<input name="name" required></label><label>Category<input name="category" required placeholder="Evening, Bags, Hair…"></label><label>Main image path<input name="image" placeholder="assets/my-design.jpg"></label><label class="product-extra-images">More picture paths<input name="images" placeholder="assets/detail-1.jpg, assets/detail-2.jpg"></label><label data-product-field="design">Made for<textarea name="recipient" rows="2"></textarea></label><label data-product-field="accessory">Accessory artwork<select name="type"><option value="clutch">Clutch</option><option value="headwrap">Headwrap</option><option value="tote">Tote</option><option value="necklace">Necklace</option><option value="scrunchie">Scrunchie</option></select></label><label data-product-field="accessory">Price in ₦<input name="price" type="number" min="0" step="1"></label><label>Tagline<input name="tagline"></label><label class="product-description">Description<textarea name="description" rows="3"></textarea></label></div><div class="product-form-actions"><button class="button" type="submit">Publish product <span>↗</span></button><button class="admin-btn" id="product-cancel-edit" type="button" hidden>Cancel edit</button><span class="product-save-message" aria-live="polite"></span></div></form></div><div class="admin-panel"><h2>Current products · ' + products.length + '</h2>' + (products.length ? '<div class="admin-table-wrap"><table class="admin-table product-admin-table"><thead><tr><th>Name</th><th>Type</th><th>Category</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="empty-state">No products in the catalog yet.</p>') + '</div>';
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">KEEP THE COLLECTION CURRENT</p><h2>Add or edit products</h2><p class="catalog-help">Changes publish to the shared storefront through GitHub Pages. Use image paths in the site assets folder or HTTPS image URLs; uploaded images are added to the repository.</p><form id="product-form" class="product-form"><input type="hidden" name="id"><div class="product-editor-grid"><label>Product type<select name="kind"><option value="design">Custom design</option><option value="accessory">Accessory</option></select></label><label>Name<input name="name" required></label><label>Category<input name="category" required placeholder="Evening, Bags, Hair…"></label><label>Main image path<input name="image" placeholder="assets/my-design.jpg"></label><label class="product-extra-images">More picture paths<input name="images" placeholder="assets/detail-1.jpg, assets/detail-2.jpg"></label><label data-product-field="design">Made for<textarea name="recipient" rows="2"></textarea></label><label data-product-field="accessory">Accessory artwork<select name="type"><option value="clutch">Clutch</option><option value="headwrap">Headwrap</option><option value="tote">Tote</option><option value="necklace">Necklace</option><option value="scrunchie">Scrunchie</option></select></label><label data-product-field="accessory">Price in ₦<input name="price" type="number" min="0" step="1"></label><label>Tagline<input name="tagline"></label><label class="product-description">Description<textarea name="description" rows="3"></textarea></label></div><div class="product-form-actions"><button class="button" type="submit">Publish product <span>↗</span></button><button class="admin-btn" id="product-cancel-edit" type="button" hidden>Cancel edit</button><span class="product-save-message" aria-live="polite"></span></div></form></div><div class="admin-panel"><h2>Current products · ' + products.length + '</h2>' + (products.length ? '<div class="admin-table-wrap"><table class="admin-table product-admin-table"><thead><tr><th>Name</th><th>Type</th><th>Category</th><th>Fulfilment</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="empty-state">No products in the catalog yet.</p>') + '</div>';
     var panels = $$(".admin-panel", host);
     $("h2", panels[0]).textContent = "Add or edit " + sectionName;
     $("h2", panels[1]).textContent = (activeKind === "accessory" ? "Current accessories" : "Current collection products") + " · " + products.length;
@@ -2199,7 +2538,7 @@
       description: form.elements.description.parentNode
     };
     editorFields.price.removeAttribute("data-product-field");
-    editorFields.price.firstChild.textContent = "Regular price in ₦";
+    editorFields.price.firstChild.textContent = "Regular price in NGN";
     function productInputField(labelText, name, type, placeholder) {
       var label = document.createElement("label");
       label.appendChild(document.createTextNode(labelText));
@@ -2215,8 +2554,44 @@
       return label;
     }
     var salePriceField = productInputField("Sale price in ₦ (optional)", "salePrice", "number", "Leave blank when not discounted");
+    var priceCurrencyField = document.createElement("label");
+    priceCurrencyField.appendChild(document.createTextNode("Price currency"));
+    var priceCurrencySelect = document.createElement("select");
+    priceCurrencySelect.name = "priceCurrency";
+    supportedCurrencies.forEach(function (currency) {
+      var option = document.createElement("option");
+      option.value = currency;
+      option.textContent = currency;
+      option.disabled = currency !== "NGN" && !exchangeRates[currency];
+      priceCurrencySelect.appendChild(option);
+    });
+    priceCurrencyField.appendChild(priceCurrencySelect);
+    function updatePriceCurrencyLabels() {
+      editorFields.price.firstChild.textContent = "Regular price in " + priceCurrencySelect.value;
+      salePriceField.firstChild.textContent = "Sale price in " + priceCurrencySelect.value + " (optional)";
+    }
+    form.elements.price.step = "0.01";
+    $("input", salePriceField).step = "0.01";
+    updatePriceCurrencyLabels();
+    priceCurrencySelect.addEventListener("change", function () {
+      var previousCurrency = priceCurrencySelect.dataset.previousCurrency || "NGN";
+      ["price", "salePrice"].forEach(function (fieldName) {
+        var field = form.elements[fieldName];
+        if (String(field.value).trim() === "") return;
+        var converted = convertAmount(Number(field.value), previousCurrency, priceCurrencySelect.value);
+        if (converted !== null) field.value = converted.toFixed(2);
+      });
+      priceCurrencySelect.dataset.previousCurrency = priceCurrencySelect.value;
+      updatePriceCurrencyLabels();
+    });
     var sizesField = productInputField("Available sizes (comma-separated)", "sizes", "text", "XS, S, M, L, XL");
     var quantityField = productInputField("Quantity in stock (optional)", "quantity", "number", "Leave blank if not tracked");
+    var fulfillmentField = document.createElement("label");
+    fulfillmentField.appendChild(document.createTextNode("Fulfilment"));
+    var fulfillmentSelect = document.createElement("select");
+    fulfillmentSelect.name = "fulfillmentStatus";
+    fulfillmentSelect.innerHTML = '<option value="made_to_order">Made to order</option><option value="ready_to_ship">Ready to ship</option>';
+    fulfillmentField.appendChild(fulfillmentSelect);
     var isNewField = document.createElement("label");
     isNewField.className = "product-new-field";
     var isNewInput = document.createElement("input");
@@ -2249,7 +2624,7 @@
     editorGrid.className = "product-editor-sections";
     editorGrid.innerHTML = "";
     editorGrid.appendChild(editorSection("Basics", [editorFields.kind, editorFields.name, editorFields.category], "product-editor-basics"));
-    editorGrid.appendChild(editorSection("Pricing and availability", [editorFields.price, salePriceField, sizesField, quantityField, isNewField], "product-editor-pricing"));
+    editorGrid.appendChild(editorSection("Pricing and availability", [priceCurrencyField, editorFields.price, salePriceField, sizesField, quantityField, fulfillmentField, isNewField], "product-editor-pricing"));
     editorGrid.appendChild(editorSection("Details", [editorFields.recipient, homeCollectionField, editorFields.type, editorFields.tagline, editorFields.description], "product-editor-details"));
     editorGrid.appendChild(editorSection("Pictures", [imageManager], "product-editor-pictures"));
     function updateImageRows() {
@@ -2393,6 +2768,7 @@
     function hasUnsavedProductChanges() {
       if (form.elements.id.value || isNewInput.checked) return true;
       if (homeCollectionInput.checked !== initialShowOnHome) return true;
+      if (fulfillmentSelect.value !== (activeKind === "accessory" ? "ready_to_ship" : "made_to_order")) return true;
       var names = ["name", "category", "recipient", "price", "salePrice", "sizes", "quantity", "tagline", "description"];
       if (names.some(function (name) { return String(form.elements[name].value || "").trim() !== ""; })) return true;
       return $$(".product-image-row", imageList).some(function (row) {
@@ -2416,6 +2792,7 @@
       var category = String(data.get("category") || "").trim();
       var rawPrice = String(data.get("price") || "").trim();
       var rawSalePrice = String(data.get("salePrice") || "").trim();
+      var priceCurrency = String(data.get("priceCurrency") || "NGN");
       var rawQuantity = String(data.get("quantity") || "").trim();
       var regularPrice = rawPrice === "" ? null : Number(rawPrice);
       var discountedPrice = rawSalePrice === "" ? null : Number(rawSalePrice);
@@ -2435,6 +2812,14 @@
         message.textContent = "Sale price must be lower than the regular price.";
         return;
       }
+      var regularPriceNgn = regularPrice === null ? null : convertAmount(regularPrice, priceCurrency, "NGN");
+      var discountedPriceNgn = discountedPrice === null ? null : convertAmount(discountedPrice, priceCurrency, "NGN");
+      if ((regularPrice !== null && regularPriceNgn === null) || (discountedPrice !== null && discountedPriceNgn === null)) {
+        message.textContent = "The selected CBN rate is unavailable. Select NGN or try again later.";
+        return;
+      }
+      if (regularPriceNgn !== null) regularPriceNgn = Math.round(regularPriceNgn);
+      if (discountedPriceNgn !== null) discountedPriceNgn = Math.round(discountedPriceNgn);
       if (quantity !== null && (!Number.isInteger(quantity) || quantity < 0)) { message.textContent = "Enter a whole number for quantity."; return; }
       if (kind === "design" && !allImages.length) { message.textContent = "Add a cover image path for a custom design."; return; }
       if (allImages.some(function (src) {
@@ -2458,10 +2843,12 @@
         images: allImages,
         tagline: String(data.get("tagline") || "").trim(),
         description: String(data.get("description") || "").trim(),
-        price: regularPrice,
-        salePrice: discountedPrice,
+        price: regularPriceNgn,
+        salePrice: discountedPriceNgn,
+        priceCurrency: priceCurrency,
         sizes: sizes,
         quantity: quantity,
+        fulfillmentStatus: String(data.get("fulfillmentStatus") || (kind === "accessory" ? "ready_to_ship" : "made_to_order")),
         isNew: data.get("isNew") === "on"
       };
       if (kind === "design") {
@@ -2503,14 +2890,18 @@
         form.elements.name.value = item.name;
         form.elements.category.value = item.category;
         setImageRows(itemImages(item));
+        priceCurrencySelect.value = supportedCurrencies.indexOf(item.priceCurrency) !== -1 && exchangeRates[item.priceCurrency] ? item.priceCurrency : "NGN";
+        priceCurrencySelect.dataset.previousCurrency = priceCurrencySelect.value;
+        updatePriceCurrencyLabels();
         form.elements.recipient.value = item.recipient || "";
         form.elements.type.value = item.type || "clutch";
         homeCollectionInput.checked = item.showOnHome !== false;
         initialShowOnHome = homeCollectionInput.checked;
-        form.elements.price.value = item.price === null || item.price === undefined ? "" : item.price;
-        form.elements.salePrice.value = item.salePrice === null || item.salePrice === undefined ? "" : item.salePrice;
+        form.elements.price.value = item.price === null || item.price === undefined ? "" : (convertAmount(item.price, "NGN", priceCurrencySelect.value) || 0).toFixed(2);
+        form.elements.salePrice.value = item.salePrice === null || item.salePrice === undefined ? "" : (convertAmount(item.salePrice, "NGN", priceCurrencySelect.value) || 0).toFixed(2);
         form.elements.sizes.value = productSizes(item).join(", ");
         form.elements.quantity.value = item.quantity === null || item.quantity === undefined ? "" : item.quantity;
+        fulfillmentSelect.value = productFulfillmentStatus(item, parts[0] === "accessory");
         form.elements.isNew.checked = item.isNew === true;
         form.elements.tagline.value = item.tagline || "";
         form.elements.description.value = item.description || "";
@@ -2553,29 +2944,17 @@
       return "<tr><td><b>" + escapeHtml(booking.name) + "</b></td><td>" + escapeHtml(booking.phone) + (booking.email ? "<br>" + escapeHtml(booking.email) : "") + "</td><td>" + escapeHtml(booking.service) + (booking.notes ? "<br><span style=\"color:#888\">" + escapeHtml(booking.notes) + "</span>" : "") + "</td><td>" + escapeHtml(formatDate(booking.date)) + "<br>" + escapeHtml(booking.time) + "</td><td>" + escapeHtml(formatDate(booking.createdAt)) + "</td></tr>";
     }).join("") + "</tbody></table></div>";
   }
-  function accessoryOrderTable(events) {
-    if (!events.length) return '<p class="empty-state">No accessory WhatsApp order links have been clicked yet.</p>';
-    return '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Customer / account</th><th>Accessory</th><th>Clicked</th></tr></thead><tbody>' + events.slice().reverse().slice(0, 20).map(function (event) {
-      var clickedAt = new Date(event.at);
-      return "<tr><td>" + escapeHtml(event.extra || "Guest (not signed in)") + "</td><td>" + escapeHtml(event.item || "—") + "</td><td>" + escapeHtml(isNaN(clickedAt.getTime()) ? "—" : clickedAt.toLocaleString("en-GB")) + "</td></tr>";
-    }).join("") + "</tbody></table></div>";
-  }
   function refreshAdmin() {
     var customers = read(keys.customers, []);
     var bookings = read(keys.bookings, []);
     var events = read(keys.events, []);
     var designsViewed = countsBy(events, "design_view");
     var accessoriesViewed = countsBy(events, "accessory_view");
-    var accessoryOrderEvents = events.filter(function (event) { return event.type === "whatsapp_accessory_order_opened"; });
-    var accessoryOrderCounts = countsBy(events, "whatsapp_accessory_order_opened");
     var inspiration = allInspirations().map(function (id) { return [itemName(id), 1]; });
     $("#admin-overview").innerHTML = '<div class="stat-grid"><div class="stat-card"><span>Page views</span><b>' + events.filter(function (event) { return event.type === "page_view"; }).length + '</b></div><div class="stat-card"><span>Fitting requests</span><b>' + bookings.length + '</b></div><div class="stat-card"><span>Registered customers</span><b>' + customers.length + '</b></div><div class="stat-card"><span>Design views</span><b>' + events.filter(function (event) { return event.type === "design_view"; }).length + '</b></div><div class="stat-card"><span>Saved inspirations</span><b>' + events.filter(function (event) { return event.type === "inspiration_saved"; }).length + '</b></div></div><div class="admin-columns"><article class="admin-panel"><h2>Latest fitting requests</h2>' + bookingTable(bookings.slice(0, 5)) + '</article><article class="admin-panel"><h2>Most viewed designs</h2>' + rankHtml(designsViewed.slice(0, 5), "Design views will appear when someone opens a design story.") + '<h3 style="margin-top:19px">Most viewed accessories</h3>' + rankHtml(accessoriesViewed.slice(0, 5), "Accessory views will appear here.") + '</article></div><div class="admin-panel"><h2>Recent customer sign-ups</h2>' + customerTable(customers.slice(0, 5)) + '</div>';
-    $("#admin-overview .stat-grid").insertAdjacentHTML("beforeend", '<div class="stat-card"><span>Accessory WhatsApp order clicks</span><b>' + accessoryOrderEvents.length + '</b></div>');
-    $("#admin-overview").insertAdjacentHTML("beforeend", '<div class="admin-panel"><h2>Recent accessory WhatsApp order clicks</h2>' + accessoryOrderTable(accessoryOrderEvents) + '<p class="admin-note">These are clicks to open WhatsApp, not confirmed purchases. Guest clicks are shown without customer identity.</p></div>');
     $("#admin-bookings").innerHTML = '<div class="admin-panel"><h2>Fitting requests · ' + bookings.length + '</h2>' + bookingTable(bookings) + '</div>';
     $("#admin-customers").innerHTML = '<div class="admin-panel"><h2>Registered customers · ' + customers.length + '</h2>' + customerTable(customers) + '</div>';
     $("#admin-interest").innerHTML = '<div class="admin-columns"><article class="admin-panel"><h2>Most viewed designs</h2>' + rankHtml(designsViewed, "Open a design to begin seeing interest.") + '</article><article class="admin-panel"><h2>Most viewed accessories</h2>' + rankHtml(accessoriesViewed, "Open an accessory to see its views.") + '</article></div><div class="admin-panel"><h2>Saved to inspiration</h2>' + rankHtml(inspiration, "No designs saved to inspiration yet.") + '</div><div class="admin-note">Popularity counts reflect detail views and saves made from this browser only. The site does not use third-party analytics.</div>';
-    $("#admin-interest").insertAdjacentHTML("beforeend", '<div class="admin-panel"><h2>Accessory WhatsApp order clicks by product</h2>' + rankHtml(accessoryOrderCounts, "No accessory WhatsApp order links have been clicked yet.") + '</div>');
   }
   function customerTable(customers) {
     if (!customers.length) return '<p class="empty-state">No customers yet. Sign-ups and fitting requests will appear here.</p>';
@@ -2624,32 +3003,95 @@
       if (access.data !== true) throw new Error("This Supabase account is not listed as a studio admin.");
       return syncCatalogToSupabase();
     }).then(function () {
-      return supabaseClient.from("orders").select("id, status, customer_name, customer_email, phone, shipping_address, subtotal, created_at, order_items(product_name, quantity, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false });
-    }).then(function (result) {
-      if (result.error) throw result.error;
-      var orders = result.data || [];
+      return Promise.all([
+        supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, customer_email, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, quantity, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false }),
+        supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, customer_name, customer_email, phone, preferred_date, preferred_time, details, fee_ngn, payment_provider, payment_currency, payment_amount, payment_status, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false }),
+        supabaseClient.from("site_settings").select("value").eq("key", "consultation_fee_ngn").single()
+      ]);
+    }).then(function (results) {
+      if (results[0].error) throw results[0].error;
+      if (results[1].error) throw results[1].error;
+      if (results[2].error) throw results[2].error;
+      var orders = results[0].data || [];
+      var consultations = results[1].data || [];
+      var configuredConsultationFee = Number(results[2].data && results[2].data.value);
+      if (!Number.isFinite(configuredConsultationFee) || configuredConsultationFee <= 0) {
+        throw new Error("The consultation fee setting is invalid.");
+      }
+      consultationFeeNgn = configuredConsultationFee;
       var cards = orders.map(function (order) {
         var items = (order.order_items || []).map(function (item) {
-          return '<li><span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '</span><b>' + formatPrice(item.line_total) + '</b></li>';
+          return '<li><span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("");
         var history = (order.order_status_history || []).map(function (entry) {
           return '<li>' + escapeHtml(orderStatusLabel(entry.status)) + ' · ' + escapeHtml(formatDate(entry.created_at)) + '</li>';
         }).join("");
         var actionMarkup = "";
-        var next = {
-          placed: ["received", "Mark order received"],
-          received: ["payment_confirmed", "Confirm payment"],
-          payment_confirmed: ["shipped", "Mark as shipped"],
+        var next = order.payment_status === "paid" ? {
+          payment_confirmed: ["received", "Accept paid order"],
           shipped: ["delivered", "Confirm customer received item"]
-        }[order.status];
+        }[order.status] : null;
         if (next) {
           actionMarkup += '<button class="admin-btn" type="button" data-admin-order-status="' + next[0] + '" data-admin-order-id="' + escapeHtml(order.id) + '">' + next[1] + '</button>';
-          actionMarkup += '<button class="admin-btn" type="button" data-admin-order-status="cancelled" data-admin-order-id="' + escapeHtml(order.id) + '">Cancel purchase</button>';
         }
-        return '<article class="admin-order-card"><div class="admin-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><div class="admin-order-customer"><b>' + escapeHtml(order.customer_name) + '</b><a href="mailto:' + escapeHtml(order.customer_email) + '">' + escapeHtml(order.customer_email) + '</a><a href="tel:' + escapeHtml(order.phone) + '">' + escapeHtml(order.phone) + '</a><p>' + escapeHtml(order.shipping_address) + '</p></div><ul class="account-order-items">' + items + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div><details class="order-status-history"><summary>Status updates</summary><ol>' + history + '</ol></details><div class="admin-order-actions">' + actionMarkup + '</div></article>';
+        if (order.payment_status === "paid" && order.status === "received") {
+          actionMarkup += '<form class="tracking-update-form" data-order-shipping="' + escapeHtml(order.id) + '"><label>Courier<input name="courier" value="' + escapeHtml(order.courier || "") + '" required></label><label>Tracking number<input name="tracking_number" value="' + escapeHtml(order.tracking_number || "") + '" required></label><label>Tracking link (optional)<input name="tracking_url" type="url" value="' + escapeHtml(order.tracking_url || "") + '" placeholder="https://"></label><button class="admin-btn" type="submit">Save tracking and mark shipped</button><span class="form-message" aria-live="polite"></span></form>';
+        }
+        if (!["delivered", "cancelled"].includes(order.status) && order.cancellation_status !== "requested") {
+          actionMarkup += '<button class="admin-btn" type="button" data-admin-order-status="cancelled" data-admin-order-id="' + escapeHtml(order.id) + '">Cancel order</button>';
+        }
+        var trackingMarkup = order.tracking_number
+          ? '<p>Courier: ' + escapeHtml(order.courier || "—") + ' · Tracking: ' + escapeHtml(order.tracking_number) + (order.tracking_url ? ' · <a href="' + escapeHtml(order.tracking_url) + '" target="_blank" rel="noopener noreferrer">Track ↗</a>' : "") + "</p>"
+          : "";
+        var paymentMarkup = order.payment_status === "paid"
+          ? '<p class="account-order-payment">Payment confirmed: ' + escapeHtml(formatPaymentAmount(order.payment_amount, order.payment_currency)) + '</p>'
+          : order.payment_status === "refunded"
+            ? '<p class="account-order-payment">Refund recorded</p>'
+            : '<p class="account-order-payment">Payment pending</p>';
+        return '<article class="admin-order-card"><div class="admin-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><div class="admin-order-customer"><b>' + escapeHtml(order.customer_name) + '</b><a href="mailto:' + escapeHtml(order.customer_email) + '">' + escapeHtml(order.customer_email) + '</a><a href="tel:' + escapeHtml(order.phone) + '">' + escapeHtml(order.phone) + '</a><p>' + escapeHtml(order.shipping_address) + '</p></div><ul class="account-order-items">' + items + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + adminCancellationMarkup("order", order) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + history + '</ol></details><div class="admin-order-actions">' + actionMarkup + '</div></article>';
       }).join("");
-      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + (orders.length ? '<div class="admin-order-list">' + cards + '</div>' : '<p class="empty-state">No customer orders have been placed yet.</p>') + '</div>';
+      var consultationCards = consultations.map(function (consultation) {
+        var details = consultation.details && typeof consultation.details === "object" ? consultation.details : {};
+        var detailLabels = { service: "Service", notes: "Notes", recipient: "For", piece: "Piece", occasion: "Occasion", idea: "Design idea" };
+        var detailMarkup = Object.keys(detailLabels).map(function (key) {
+          var value = details[key];
+          return typeof value === "string" && value.trim()
+            ? '<p><b>' + detailLabels[key] + ':</b> ' + escapeHtml(value) + '</p>'
+            : "";
+        }).join("");
+        var mode = consultation.consultation_mode === "video_call" ? "Video call" : "In person · Lagos";
+        var preferredTime = consultation.preferred_time ? " · " + escapeHtml(consultation.preferred_time) : "";
+        var appointment = consultation.preferred_date ? escapeHtml(consultation.preferred_date) + preferredTime : "Date not selected";
+        var payment = consultation.payment_status === "paid"
+          ? "Paid " + formatPaymentAmount(consultation.payment_amount, consultation.payment_currency)
+          : consultation.payment_status === "refunded" ? "Refund recorded" : "Payment pending";
+        return '<article class="admin-order-card"><div class="admin-order-heading"><div><p class="eyebrow">' + escapeHtml(consultation.request_type.replace(/_/g, " ")) + ' · ' + escapeHtml(consultation.status.replace(/_/g, " ")) + '</p><h3>' + escapeHtml(consultation.customer_name) + '</h3></div><time>' + escapeHtml(formatDate(consultation.created_at)) + '</time></div><div class="admin-order-customer"><a href="mailto:' + escapeHtml(consultation.customer_email) + '">' + escapeHtml(consultation.customer_email) + '</a><a href="tel:' + escapeHtml(consultation.phone) + '">' + escapeHtml(consultation.phone) + '</a><p>' + mode + ' · ' + appointment + '</p><p>Consultation fee: ' + escapeHtml(payment) + '</p>' + detailMarkup + '</div>' + adminCancellationMarkup("consultation", consultation) + '</article>';
+      }).join("");
+      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div><form class="product-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="product-form-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + (orders.length ? '<div class="admin-order-list">' + cards + '</div>' : '<p class="empty-state">No customer orders have been placed yet.</p>') + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + '</div>';
       $("#admin-order-refresh", host).addEventListener("click", renderAdminOrders);
+      $("#admin-consultation-fee-form", host).addEventListener("submit", function (event) {
+        event.preventDefault();
+        var form = event.currentTarget;
+        var fee = Number(new FormData(form).get("fee_ngn"));
+        var button = $('button[type="submit"]', form);
+        var message = $(".form-message", form);
+        if (!Number.isInteger(fee) || fee <= 0) {
+          message.textContent = "Enter a whole-naira consultation fee greater than zero.";
+          return;
+        }
+        button.disabled = true;
+        message.textContent = "Saving consultation fee…";
+        supabaseClient.rpc("admin_set_consultation_fee", { p_fee_ngn: fee }).then(function (result) {
+          if (result.error) throw result.error;
+          consultationFeeNgn = fee;
+          consultationFeeError = "";
+          message.textContent = "New consultation fee saved: " + formatPaymentAmount(fee, "NGN") + ".";
+        }).catch(function (error) {
+          message.textContent = "Couldn’t save consultation fee: " + error.message;
+        }).then(function () {
+          button.disabled = false;
+        });
+      });
       $("#admin-order-signout", host).addEventListener("click", function () {
         supabaseClient.auth.signOut().then(function (result) {
           if (result.error) throw result.error;
@@ -2678,6 +3120,63 @@
           }).catch(function (error) {
             button.disabled = false;
             window.alert("Couldn’t update order status: " + error.message);
+          });
+        });
+      });
+      $$(".tracking-update-form", host).forEach(function (trackingForm) {
+        trackingForm.addEventListener("submit", function (event) {
+          event.preventDefault();
+          var data = new FormData(trackingForm);
+          var message = $(".form-message", trackingForm);
+          var button = $('button[type="submit"]', trackingForm);
+          button.disabled = true;
+          supabaseClient.rpc("admin_set_order_shipping", {
+            p_order_id: trackingForm.dataset.orderShipping,
+            p_courier: String(data.get("courier") || "").trim(),
+            p_tracking_number: String(data.get("tracking_number") || "").trim(),
+            p_tracking_url: String(data.get("tracking_url") || "").trim()
+          }).then(function (updated) {
+            if (updated.error) throw updated.error;
+            renderAdminOrders();
+          }).catch(function (error) {
+            message.textContent = "Couldn’t save tracking details: " + error.message;
+            button.disabled = false;
+          });
+        });
+      });
+      $$("[data-admin-cancellation-action]", host).forEach(function (button) {
+        button.addEventListener("click", function () {
+          var action = button.dataset.adminCancellationAction;
+          var kind = button.dataset.adminCancellationKind;
+          var isOrder = kind === "order";
+          var id = button.dataset.adminCancellationId;
+          var rpc;
+          var args;
+          if (action === "refund") {
+            var providerName = button.dataset.adminCancellationProvider === "paystack"
+              ? "Paystack"
+              : button.dataset.adminCancellationProvider === "wise" ? "Wise" : "Flutterwave";
+            if (!window.confirm("Only continue after issuing the full refund in " + providerName + ". Mark the refund as processed?")) return;
+            rpc = isOrder ? "admin_mark_order_refunded" : "admin_mark_consultation_refunded";
+            args = isOrder ? { p_order_id: id } : { p_consultation_id: id };
+          } else {
+            var approve = action === "approve";
+            var decisionText = approve
+              ? "Approve this cancellation? Any eligible refund must be issued manually in the payment provider."
+              : "Decline this cancellation request?";
+            if (!window.confirm(decisionText)) return;
+            rpc = isOrder ? "admin_resolve_order_cancellation" : "admin_resolve_consultation_cancellation";
+            args = isOrder
+              ? { p_order_id: id, p_approve: approve }
+              : { p_consultation_id: id, p_approve: approve };
+          }
+          button.disabled = true;
+          supabaseClient.rpc(rpc, args).then(function (result) {
+            if (result.error) throw result.error;
+            renderAdminOrders();
+          }).catch(function (error) {
+            button.disabled = false;
+            window.alert("Couldn’t update the cancellation: " + error.message);
           });
         });
       });
@@ -3184,6 +3683,8 @@
   }).catch(function (error) {
     supabaseInitializationError = error.message || "Could not initialize Supabase.";
     console.error("Could not initialize Supabase:", error);
+  }).then(function () {
+    return Promise.all([loadExchangeRates(), loadConsultationFee()]);
   }).then(function () {
     return syncLocalCartToSupabase().catch(function (error) {
       supabaseAccountError = error.message || "The local bag could not be synced to your online account.";
