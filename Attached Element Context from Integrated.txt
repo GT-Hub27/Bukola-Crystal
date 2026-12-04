@@ -1,0 +1,59 @@
+Attached Element Context from Integrated Browser
+
+Element: h1
+
+URL: file:///C:/Users/gt/Downloads/Bukola-Crystal-main/index.html
+
+HTML Path: main > section.hero > div.hero-copy > h1
+
+Outer HTML:
+```html
+<h1>Modern Femininity <br>sculpted <em>in luxury</em></h1>
+```
+
+Dimensions:
+- top: 291px
+- left: 49px
+- width: 592px
+- height: 114px
+
+CSS:
+```css
+* { box-sizing:border-box }
+h1, h2, h3, p { margin-top:0 }
+h1, h2, h3 { font-family:var(--serif);font-weight:500;line-height:1.13 }
+.hero-copy>* { grid-row:auto }
+.hero h1 { font-size:clamp(46px,4.8vw,76px);letter-spacing:-.048em;margin:0 0 23px }
+.hero h1 { font-size:clamp(53px,12vw,78px) }
+.hero h1 { font-size:clamp(32px,8.4vw,46px);line-height:1.06;margin-bottom:16px }
+
+/* Inherited */
+.hero-copy { text-align:center }
+body { color:var(--ink); font:15px/1.65 var(--sans) }
+
+/* Resolved values */
+margin: 0px 0px 16px;
+box-sizing: border-box;
+color: rgb(48, 45, 53);
+display: block;
+font-family: "Playfair Display", Georgia, serif;
+font-size: 46px;
+font-weight: 500;
+grid-row-end: auto;
+grid-row-start: auto;
+height: 97.5px;
+letter-spacing: -2.208px;
+line-height: 48.76px;
+margin-block-end: 16px /*UA*/;
+margin-block-start: 0px /*UA*/;
+margin-inline-end: 0px /*UA*/;
+margin-inline-start: 0px /*UA*/;
+text-align: center;
+unicode-bidi: isolate /*UA*/;
+width: 592.188px;
+
+/* CSS variables */
+--serif: "Playfair Display",Georgia,serif;
+--sans: "DM Sans",Arial,sans-serif;
+--ink: #302d35;
+```

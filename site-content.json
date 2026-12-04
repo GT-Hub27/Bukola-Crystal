@@ -1,4 +1,80 @@
 {
+  "home": {
+    "hero": {
+      "eyebrow": "BUKOLA CRYSTAL ATELIER · LAGOS",
+      "title": "Modern Femininity",
+      "titleAccent": "sculpted in luxury",
+      "primaryLabel": "Explore the collection",
+      "primaryHref": "women.html",
+      "secondaryLabel": "Book a fitting",
+      "secondaryHref": "book.html",
+      "slides": [
+        {
+          "image": "assets/hero-gown.jpg",
+          "alt": "A sparkling white beaded couture gown",
+          "caption": "A little magic, stitched by hand."
+        },
+        {
+          "image": "assets/admin-upload-mwx1va7o-xampu0.jpg",
+          "alt": "A custom occasion look from the atelier",
+          "caption": "Made for her moment."
+        },
+        {
+          "image": "assets/admin-upload-mwxs3seu-l1htqf.jpg",
+          "alt": "A richly detailed evening look",
+          "caption": "Details worth remembering."
+        },
+        {
+          "image": "assets/admin-upload-mwxun5a6-mpaptk.jpg",
+          "alt": "A colourful made-to-measure design",
+          "caption": "Colour with a point of view."
+        },
+        {
+          "image": "assets/admin-upload-mwxv8smo-sjs6dg.jpg",
+          "alt": "A graceful occasionwear silhouette",
+          "caption": "Thoughtfully made, just for her."
+        }
+      ]
+    },
+    "intro": {
+      "eyebrow": "BUKOLA CRYSTAL, IN A NUTSHELL",
+      "title": "For the woman who was",
+      "titleAccent": "never meant to blend in.",
+      "video": "",
+      "poster": "assets/img-2.jpg"
+    },
+    "wornSparkle": {
+      "eyebrow": "WORN IN SPARKLE",
+      "title": "Real moments,",
+      "titleAccent": "made unforgettable.",
+      "intro": "",
+      "linkLabel": "Explore the collection",
+      "linkHref": "women.html",
+      "looks": [
+        {
+          "id": "atelier-muse",
+          "name": "The Atelier Muse",
+          "detail": "A custom look for her moment",
+          "image": "assets/admin-upload-mwx1va7o-xampu0.jpg",
+          "alt": "A custom Bukola Crystal occasion look"
+        },
+        {
+          "id": "celebration-muse",
+          "name": "The Celebration Muse",
+          "detail": "Made to move, made to remember",
+          "image": "assets/admin-upload-mwxun5a6-mpaptk.jpg",
+          "alt": "A colourful made-to-measure Bukola Crystal look"
+        },
+        {
+          "id": "evening-muse",
+          "name": "The Evening Muse",
+          "detail": "A little sparkle, all her own",
+          "image": "assets/admin-upload-mwxs3seu-l1htqf.jpg",
+          "alt": "An evening look from Bukola Crystal Atelier"
+        }
+      ]
+    }
+  },
   "products": {
     "works": [
       {

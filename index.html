@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f8f6f2">
+  <meta name="theme-color" content="#f4efe6">
   <meta name="description" content="Bukola Crystal Atelier — made-to-measure occasionwear, custom design and considered accessories.">
   <title>Bukola Crystal — Made to be remembered</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,62 +17,58 @@
   <main>
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="spark">✳</span> BUK<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#bd9d70"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f8f6f2" stroke-width="1"/></svg></span>LA CRYSTAL ATELIER · LAGOS</p>
-        <h1>Modern Femininity <br>sculpted <em>in luxury</em></h1>
-        <p class="hero-lead">One-of-one occasionwear, made aroundjust for you. Finished with the little things that make it unforgettable.</p>
-        <div class="hero-actions"><a class="button" href="women.html">Explore the Crystal <span>↗</span></a><a class="text-link" href="book.html">Book a fitting <span>→</span></a></div>
-        <div class="hero-note"><span class="gem gem-small">✦</span><span>Thoughtfully made<br><b>Just for her.</b></span></div>
+        <p class="eyebrow" data-home-copy="heroEyebrow"></p>
+        <h1><span data-home-copy="heroTitle"></span><br><em data-home-copy="heroTitleAccent"></em></h1>
+        <div class="hero-actions">
+          <a class="button" data-home-link="heroPrimary" href="women.html"><span data-home-copy="heroPrimaryLabel"></span><span>↗</span></a>
+          <a class="text-link" data-home-link="heroSecondary" href="book.html"><span data-home-copy="heroSecondaryLabel"></span><span>→</span></a>
+        </div>
       </div>
       <div class="hero-art">
         <div class="hero-frame">
-          <div class="crystal-stage" role="img" aria-label="A model wearing a sparkling white beaded couture gown">
-            <span class="crystal-aura"></span>
-            <span class="crystal-ring crystal-ring-one"></span>
-            <span class="crystal-ring crystal-ring-two"></span>
-            <picture class="hero-gown-picture">
-              <source srcset="assets/hero-gown-cutout.png">
-              <img class="hero-gown" src="assets/hero-gown.jpg" alt="" width="768" height="1029">
-            </picture>
-            <span class="crystal-sparkle sparkle-one">✦</span>
-            <span class="crystal-sparkle sparkle-two">✧</span>
-            <span class="crystal-sparkle sparkle-three">✧</span>
+          <div class="hero-slider" aria-label="Featured atelier looks">
+            <div class="hero-slides" data-home-slides></div>
+            <div class="hero-slider-controls" data-home-slide-controls aria-label="Choose a featured look"></div>
           </div>
         </div>
-        <span class="hero-caption">A little magic, stitched by hand.</span>
-        <span class="float-gem gem-one">✧</span><span class="float-gem gem-two">✦</span>
       </div>
-      <div class="hero-index">01 <span>—</span> 04</div>
+      <div class="hero-index" aria-live="polite"></div>
     </section>
 
-    <section class="intro section-wrap">
-      <p class="eyebrow">BUK<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#bd9d70"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f8f6f2" stroke-width="1"/></svg></span>LA CRYSTAL, IN A NUTSHELL</p>
-      <h2>For the woman who was<br><em>never meant to blend in.</em></h2>
-      <p>We create custom looks with a point of view: expressive silhouettes, beautiful details, and the kind of fit that feels like it was always yours.</p>
+    <section class="intro section-wrap" data-home-intro>
+      <img class="intro-poster" data-home-poster src="assets/img-2.jpg" alt="" aria-hidden="true">
+      <div class="intro-visuals" data-home-intro-visuals aria-hidden="true"></div>
+      <video class="intro-video" data-home-video muted autoplay loop playsinline aria-hidden="true"></video>
+      <div class="intro-copy">
+        <p class="eyebrow" data-home-copy="introEyebrow"></p>
+        <h2><span data-home-copy="introTitle"></span><br><em data-home-copy="introTitleAccent"></em></h2>
+      </div>
     </section>
 
     <section class="showcase section-wrap home-featured">
       <div class="section-heading"><div><p class="eyebrow">A FEW FAVOURITES</p><h2>Made to make <em>an entrance.</em></h2></div><a class="text-link" href="women.html">Explore the collection <span>↗</span></a></div>
       <div class="featured-carousel">
-        <button class="accessory-scroll featured-scroll" type="button" data-direction="left" aria-label="Scroll featured designs left">‹</button>
         <div class="work-grid" data-collection="featured" tabindex="0" aria-label="Featured designs. Swipe or scroll horizontally to explore."></div>
-        <button class="accessory-scroll featured-scroll" type="button" data-direction="right" aria-label="Scroll featured designs right">›</button>
+        <div class="carousel-dots featured-carousel-dots" data-featured-carousel-dots role="group" aria-label="Choose featured designs"></div>
       </div>
       <p class="accessory-carousel-hint">Swipe or scroll to explore featured designs <span>↔</span></p>
     </section>
 
     <section class="collection section-wrap home-collection">
-      <div class="collection-toolbar"><div><p class="eyebrow">THE ATELIER ARCHIVE</p><h2>Our <em>collection.</em></h2></div><a class="text-link" href="women.html">Explore all designs <span>↗</span></a></div>
+      <div class="collection-toolbar"><div><p class="eyebrow">THE ATELIER ARCHIVE</p><h2>Our <em>collection.</em></h2></div></div>
       <div class="work-grid work-grid-wide" data-collection="home-designs"></div>
+      <a class="text-link home-collection-link" href="women.html">Explore all designs <span>↗</span></a>
     </section>
 
-    <section class="showcase section-wrap home-accessories">
-      <div class="section-heading"><div><p class="eyebrow">THE FINISHING TOUCHES</p><h2>Details with <em>a little sparkle.</em></h2></div><a class="text-link" href="accessories.html">See all accessories <span>↗</span></a></div>
-      <div class="accessory-carousel">
-        <button class="accessory-scroll" type="button" data-direction="left" aria-label="Scroll accessories left">‹</button>
-        <div class="work-grid" data-collection="featured-accessories" tabindex="0" aria-label="Featured accessories. Swipe or scroll horizontally to explore."></div>
-        <button class="accessory-scroll" type="button" data-direction="right" aria-label="Scroll accessories right">›</button>
+    <section class="worn-sparkle section-wrap">
+      <div class="section-heading"><div><p class="eyebrow" data-home-copy="wornEyebrow"></p><h2><span data-home-copy="wornTitle"></span><br><em data-home-copy="wornTitleAccent"></em></h2><p class="worn-intro" data-home-copy="wornIntro"></p></div><a class="text-link" data-home-link="wornLink" href="women.html"><span data-home-copy="wornLinkLabel"></span><span>↗</span></a></div>
+      <div class="worn-carousel" data-worn-carousel role="region" aria-roledescription="carousel" aria-label="Worn in Sparkle looks">
+        <div class="worn-grid" data-worn-sparkle role="list" aria-label="Looks worn by the Bukola Crystal community"></div>
+        <div class="worn-carousel-controls">
+          <span class="worn-carousel-hint" aria-hidden="true">Swipe to explore · tap a photo for more angles</span>
+          <div class="carousel-dots worn-carousel-dots" data-worn-carousel-dots role="group" aria-label="Choose a group of looks"></div>
+        </div>
       </div>
-      <p class="accessory-carousel-hint">Swipe or scroll to explore all the finishing touches <span>↔</span></p>
     </section>
 
     <section class="pathway">
@@ -83,12 +79,7 @@
       </div>
     </section>
 
-    <section class="accessory-feature section-wrap">
-      <div class="accessory-art"><img src="assets/img-1.jpg" alt="Handcrafted finishing details styled with occasionwear"><span class="accessory-mark">THE<br>FINAL<br><em>touch</em></span></div>
-      <div class="accessory-copy"><p class="eyebrow">THE LITTLE THINGS MATTER</p><h2>Finish with a<br><em>little sparkle.</em></h2><p>Handpicked accessories to bring the whole look together. Discover thoughtful details, made to be kept.</p><a class="text-link" href="accessories.html">Explore accessories <span>↗</span></a></div>
-    </section>
-
-    <section class="quote-band"><span class="quote-gem">✧</span><p>“A dress is never just a dress.<br>It’s <em>how you feeel</em> when you walk in.”</p><span class="quote-credit">THE BUK<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#bd9d70"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f8f6f2" stroke-width="1"/></svg></span>LA CRYSTAL ATELIER PROMISE</span></section>
+    <section class="quote-band"><span class="quote-gem">✧</span><p>“A dress is never just a dress.<br>It’s <em>how you feeel</em> when you walk in.”</p><span class="quote-credit">THE BUK<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#a2475d"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f4efe6" stroke-width="1"/></svg></span>LA CRYSTAL ATELIER PROMISE</span></section>
   </main>
   <footer id="site-footer"></footer>
   <div id="modal-root"></div>

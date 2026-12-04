@@ -2,7 +2,7 @@
   "use strict";
 
   var CFG = window.CRYSTAL_CONFIG || {};
-  var keys = { customers: "crystal_customers", bookings: "crystal_bookings", events: "crystal_events", inspiration: "crystal_inspiration", captions: "crystal_captions", products: "crystal_products", story: "crystal_story", accounts: "crystal_accounts", cart: "crystal_cart", rememberedEmail: "crystal_remembered_email" };
+  var keys = { customers: "crystal_customers", bookings: "crystal_bookings", events: "crystal_events", inspiration: "crystal_inspiration", captions: "crystal_captions", products: "crystal_products", story: "crystal_story", home: "crystal_home", accounts: "crystal_accounts", cart: "crystal_cart", rememberedEmail: "crystal_remembered_email" };
   var supabaseRememberKey = "crystal_remember_online_session";
   var publishedContent = {};
   var publishedContentLoaded = false;
@@ -93,13 +93,51 @@
       chapterThreeAlt: "A softly detailed occasionwear look from the atelier"
     }
   };
+  var homeDefaults = {
+    hero: {
+      eyebrow: "BUKOLA CRYSTAL ATELIER · LAGOS",
+      title: "Modern Femininity",
+      titleAccent: "sculpted in luxury",
+      primaryLabel: "Explore the collection",
+      primaryHref: "women.html",
+      secondaryLabel: "Book a fitting",
+      secondaryHref: "book.html",
+      slides: [
+        { image: "assets/hero-gown.jpg", alt: "A sparkling white beaded couture gown", caption: "A little magic, stitched by hand." },
+        { image: "assets/admin-upload-mwx1va7o-xampu0.jpg", alt: "A custom occasion look from the atelier", caption: "Made for her moment." },
+        { image: "assets/admin-upload-mwxs3seu-l1htqf.jpg", alt: "A richly detailed evening look", caption: "Details worth remembering." },
+        { image: "assets/admin-upload-mwxun5a6-mpaptk.jpg", alt: "A colourful made-to-measure design", caption: "Colour with a point of view." },
+        { image: "assets/admin-upload-mwxv8smo-sjs6dg.jpg", alt: "A graceful occasionwear silhouette", caption: "Thoughtfully made, just for her." }
+      ]
+    },
+    intro: {
+      eyebrow: "BUKOLA CRYSTAL, IN A NUTSHELL",
+      title: "For the woman who was",
+      titleAccent: "never meant to blend in.",
+      video: "",
+      poster: "assets/img-2.jpg"
+    },
+    wornSparkle: {
+      eyebrow: "WORN IN SPARKLE",
+      title: "Real moments,",
+      titleAccent: "made unforgettable.",
+      intro: "",
+      linkLabel: "Explore the collection",
+      linkHref: "women.html",
+      looks: [
+        { id: "atelier-muse", name: "The Atelier Muse", detail: "A custom look for her moment", image: "assets/admin-upload-mwx1va7o-xampu0.jpg", alt: "A custom Bukola Crystal occasion look" },
+        { id: "celebration-muse", name: "The Celebration Muse", detail: "Made to move, made to remember", image: "assets/admin-upload-mwxun5a6-mpaptk.jpg", alt: "A colourful made-to-measure Bukola Crystal look" },
+        { id: "evening-muse", name: "The Evening Muse", detail: "A little sparkle, all her own", image: "assets/admin-upload-mwxs3seu-l1htqf.jpg", alt: "An evening look from Bukola Crystal Atelier" }
+      ]
+    }
+  };
   var accessoryPlaceholderImages = ["assets/img-1.jpg", "assets/img-1iu.jpg", "assets/img-2.jpg", "assets/img-3.jpg"];
   var $ = function (selector, root) { return (root || document).querySelector(selector); };
   var $$ = function (selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); };
 
   function read(key, fallback) {
     if (publishedContentLoaded) {
-      var contentKey = key === keys.products ? "products" : key === keys.story ? "story" : key === keys.captions ? "captions" : "";
+      var contentKey = key === keys.products ? "products" : key === keys.story ? "story" : key === keys.home ? "home" : key === keys.captions ? "captions" : "";
       if (contentKey && Object.prototype.hasOwnProperty.call(publishedContent, contentKey)) return publishedContent[contentKey];
     }
     try {
@@ -309,22 +347,23 @@
       });
     });
   }
-  function publishImage(source) {
-    var imageData = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(source);
-    if (!imageData) return Promise.resolve(source);
+  function publishMedia(source) {
+    var mediaData = /^data:(image\/jpeg|video\/mp4|video\/webm);base64,([A-Za-z0-9+/=]+)$/.exec(source);
+    if (!mediaData) return Promise.resolve(source);
     var github = CFG.github || {};
-    var path = "assets/admin-upload-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+    var extension = mediaData[1] === "video/mp4" ? "mp4" : mediaData[1] === "video/webm" ? "webm" : "jpg";
+    var path = "assets/admin-upload-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8) + "." + extension;
     var branch = github.branch || "main";
     return githubApiRequest("PUT", contentApiUrl(path), {
-      message: "Add image uploaded from studio admin",
-      content: imageData[1],
+      message: "Add media uploaded from studio admin",
+      content: mediaData[2],
       branch: branch
     }).then(function () { return path; });
   }
   function publishImages(value, uploaded) {
-    if (typeof value === "string" && value.indexOf("data:image/jpeg;base64,") === 0) {
+    if (typeof value === "string" && /^data:(image\/jpeg|video\/mp4|video\/webm);base64,/.test(value)) {
       if (!uploaded[value]) {
-        uploaded[value] = publishImage(value);
+        uploaded[value] = publishMedia(value);
       }
       return uploaded[value];
     }
@@ -353,6 +392,7 @@
     var content = {
       products: { works: works, accessories: accessories },
       story: getStoryContent(),
+      home: getHomeContent(),
       captions: read(keys.captions, {})
     };
     Object.keys(changes).forEach(function (key) { content[key] = changes[key]; });
@@ -368,7 +408,9 @@
           write(keys.products, storedContent.products);
         }
         if (storedContent.story) write(keys.story, storedContent.story);
+        if (storedContent.home) write(keys.home, storedContent.home);
         if (storedContent.captions) write(keys.captions, storedContent.captions);
+        applyHomeContent();
         return storedContent;
       });
     });
@@ -415,11 +457,13 @@
       getGitHubFile(github.contentFile || "site-content.json").then(function (file) {
         installPublishedContent(parseGitHubContentFile(file));
         renderCollection();
+        applyHomeContent();
         applyStoryContent();
         refreshAdmin();
         renderCatalogEditor();
         renderCaptionEditor();
         renderStoryEditor();
+        renderHomeEditor();
         setAdminAccess(true);
         disconnect.hidden = false;
         form.elements.token.required = false;
@@ -479,7 +523,7 @@
     });
   }
   function diamondOMarkup() {
-    return '<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#bd9d70"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f8f6f2" stroke-width="1"/></svg></span>';
+    return '<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#a2475d"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f4efe6" stroke-width="1"/></svg></span>';
   }
   function brandTextMarkup(value) {
     return escapeHtml(value).replace(/\b(Bukola|Halima)\b/gi, function (word) {
@@ -547,6 +591,23 @@
     if (supabaseUser) return supabaseSavedIds.slice();
     var account = currentAccount();
     return account ? (Array.isArray(account.inspiration) ? account.inspiration : []) : [];
+  }
+  function wornLookInspirationId(look) { return "worn-look-" + look.id; }
+  function savedInspirationItems(ids) {
+    return {
+      products: works.concat(accessories).filter(function (item) { return ids.indexOf(item.id) !== -1; }),
+      wornLooks: getHomeContent().wornSparkle.looks.filter(function (look) {
+        return look.image && validStoryImageSource(look.image) && ids.indexOf(wornLookInspirationId(look)) !== -1;
+      })
+    };
+  }
+  function savedInspirationCards(saved, badge) {
+    return saved.products.map(function (item) {
+      return card(item, accessories.indexOf(item) !== -1, badge);
+    }).join("") + saved.wornLooks.map(function (look) {
+      var id = wornLookInspirationId(look);
+      return '<article class="work-card worn-saved-card"><div class="work-image"><img src="' + escapeHtml(look.image) + '" alt="' + escapeHtml(look.alt || look.name) + '" loading="lazy"><span class="work-badge">WORN IN SPARKLE</span><button class="save-inspiration saved" type="button" data-save="' + escapeHtml(id) + '" aria-label="Remove from inspiration" aria-pressed="true">♥</button></div><div class="work-meta"><div class="work-title-row"><h3 class="work-title">' + escapeHtml(look.name) + '</h3></div><p class="work-tagline">' + escapeHtml(look.detail) + '</p></div></article>';
+    }).join("");
   }
   function allInspirations() {
     var saved = [];
@@ -876,7 +937,7 @@
     var featured = $('[data-collection="featured"]');
     if (featured) featured.innerHTML = works.map(function (item) { return card(item, false, "CUSTOM LOOK"); }).join("");
     var homeDesigns = $('[data-collection="home-designs"]');
-    if (homeDesigns) homeDesigns.innerHTML = works.map(function (item) { return card(item, false, "MADE TO MEASURE"); }).join("");
+    if (homeDesigns) homeDesigns.innerHTML = works.filter(function (item) { return item.showOnHome !== false; }).map(function (item) { return card(item, false, "MADE TO MEASURE"); }).join("");
     setupFeaturedCarousel();
     var featuredAccessories = $('[data-collection="featured-accessories"]');
     if (featuredAccessories) featuredAccessories.innerHTML = accessories.map(function (item) { return card(item, true, "HAND FINISHED"); }).join("");
@@ -893,7 +954,7 @@
       $("#accessory-count").textContent = accessories.length + " little treasures";
       setupFilters("#accessory-filters", ["All", "Bags", "Hair", "Jewellery"], "accessories");
     }
-    $$(".work-card").forEach(function (element) {
+    $$(".work-card:not(.worn-saved-card)").forEach(function (element) {
       element.addEventListener("click", function (event) {
         if (event.target.closest("[data-save], [data-accessory-order], [data-cart-add]")) return;
         var id = element.dataset.item;
@@ -907,7 +968,7 @@
         }
       });
     });
-    $$("[data-save]").forEach(function (button) {
+    $$("[data-save]:not([data-home-worn-save])").forEach(function (button) {
       button.addEventListener("click", function (event) {
         event.stopPropagation();
         toggleInspiration(button.dataset.save);
@@ -918,7 +979,78 @@
     setupHorizontalCarousel(".accessory-carousel", '[data-collection="featured-accessories"]', ".accessory-scroll");
   }
   function setupFeaturedCarousel() {
-    setupHorizontalCarousel(".featured-carousel", '[data-collection="featured"]', ".featured-scroll");
+    var carousel = $(".featured-carousel");
+    var track = $('[data-collection="featured"]', carousel || document);
+    var dots = $("[data-featured-carousel-dots]", carousel || document);
+    if (!carousel || !track || !dots) return;
+    setupDotCarousel(carousel, track, dots, ".work-card", "Show featured designs");
+  }
+  function setupDotCarousel(carousel, track, dots, cardSelector, label) {
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function updateDots() {
+      var maxScroll = track.scrollWidth - track.clientWidth;
+      var cards = $$(cardSelector, track);
+      var card = cards[0];
+      var gap = parseFloat(window.getComputedStyle(track).columnGap) || 0;
+      var step = card ? card.offsetWidth + gap : track.clientWidth;
+      var pageCount = maxScroll <= 1 || cards.length <= 1
+        ? 1
+        : Math.min(cards.length, Math.ceil(maxScroll / Math.max(step, 1)) + 1);
+      carousel.classList.toggle("is-static", pageCount <= 1);
+      if (dots.children.length !== pageCount) {
+        var markup = "";
+        for (var index = 0; index < pageCount; index += 1) {
+          markup += '<button class="carousel-dot" type="button" data-page="' + index + '" aria-label="' + label + " " + (index + 1) + '" aria-current="false"></button>';
+        }
+        dots.innerHTML = markup;
+      }
+      var activePage = Math.min(pageCount - 1, Math.round(track.scrollLeft / Math.max(step, 1)));
+      $$(".carousel-dot", dots).forEach(function (dot, index) {
+        dot.setAttribute("aria-current", index === activePage ? "true" : "false");
+      });
+    }
+    dots.onclick = function (event) {
+      var dot = event.target.closest(".carousel-dot");
+      var card = $(cardSelector, track);
+      if (!dot || !card) return;
+      var gap = parseFloat(window.getComputedStyle(track).columnGap) || 0;
+      var step = card.offsetWidth + gap;
+      var maxScroll = track.scrollWidth - track.clientWidth;
+      track.scrollTo({
+        left: Math.min(Number(dot.dataset.page) * step, maxScroll),
+        behavior: reduceMotion ? "auto" : "smooth"
+      });
+    };
+    track.onscroll = updateDots;
+    if (!carousel._carouselDotsResizeBound) {
+      carousel._carouselDotsResizeBound = true;
+      window.addEventListener("resize", updateDots);
+    }
+    updateDots();
+  }
+  function setupWornCarousel() {
+    var carousel = $("[data-worn-carousel]");
+    var track = $("[data-worn-sparkle]", carousel || document);
+    var dots = $("[data-worn-carousel-dots]", carousel || document);
+    if (!carousel || !track || !dots) return;
+    setupDotCarousel(carousel, track, dots, ".worn-card", "Show look group");
+    var drag = null;
+    track.onmousedown = function (event) {
+      if (event.button !== 0) return;
+      if (event.target.closest("button")) return;
+      drag = { x: event.clientX, scrollLeft: track.scrollLeft };
+      track.classList.add("is-dragging");
+      event.preventDefault();
+    };
+    track.onmousemove = function (event) {
+      if (drag) track.scrollLeft = drag.scrollLeft - (event.clientX - drag.x);
+    };
+    function stopDrag() {
+      drag = null;
+      track.classList.remove("is-dragging");
+    }
+    track.onmouseup = stopDrag;
+    track.onmouseleave = stopDrag;
   }
   function setupHorizontalCarousel(carouselSelector, trackSelector, buttonSelector) {
     var carousel = $(carouselSelector);
@@ -955,7 +1087,7 @@
     });
   }
   function renderCollectionEvents() {
-    $$(".work-card").forEach(function (element) {
+    $$(".work-card:not(.worn-saved-card)").forEach(function (element) {
       element.addEventListener("click", function (event) {
         if (!event.target.closest("[data-save], [data-accessory-order], [data-cart-add]")) openItem(element.dataset.item, element.dataset.accessory === "true");
       });
@@ -966,7 +1098,7 @@
         }
       });
     });
-    $$("[data-save]").forEach(function (button) {
+    $$("[data-save]:not([data-home-worn-save])").forEach(function (button) {
       button.addEventListener("click", function (event) {
         event.stopPropagation();
         toggleInspiration(button.dataset.save);
@@ -1056,12 +1188,74 @@
   }
   function itemName(id) {
     var found = works.concat(accessories).find(function (item) { return item.id === id; });
-    return found ? found.name : id;
+    if (found) return found.name;
+    var wornLook = getHomeContent().wornSparkle.looks.find(function (look) {
+      return wornLookInspirationId(look) === id;
+    });
+    return wornLook ? wornLook.name : id;
   }
   function itemImages(item) {
     var images = Array.isArray(item.images) ? item.images.filter(Boolean) : [];
     if (item.image && images.indexOf(item.image) === -1) images.unshift(item.image);
     return images;
+  }
+  function wornLookGalleryImages(look) {
+    var images = Array.isArray(look.images) ? look.images.slice() : [];
+    if (look.image && images.indexOf(look.image) === -1) images.unshift(look.image);
+    return images.filter(function (image, index) {
+      return image && validStoryImageSource(image) && images.indexOf(image) === index;
+    });
+  }
+  function openWornGallery(gallery) {
+    var root = $("#modal-root");
+    if (!root || !gallery.images.length) return;
+    var images = gallery.images.slice();
+    var opener = document.activeElement;
+    var index = 0;
+    root.innerHTML = '<div class="worn-gallery-backdrop" role="presentation"><section class="worn-gallery-dialog" role="dialog" aria-modal="true" aria-label="Photo angles of ' + escapeHtml(gallery.name) + '" tabindex="-1"><button class="worn-gallery-close" type="button" aria-label="Close photo gallery">×</button><div class="worn-gallery-view" data-worn-gallery-view><img data-worn-gallery-image alt=""><div class="worn-gallery-pagination" aria-hidden="true"></div></div><div class="worn-gallery-caption"><div><h2>' + escapeHtml(gallery.name) + '</h2><p>' + escapeHtml(gallery.detail || "") + '</p></div><span class="worn-gallery-count" aria-live="polite"></span></div></section></div>';
+    var backdrop = $(".worn-gallery-backdrop", root);
+    var dialog = $(".worn-gallery-dialog", root);
+    var image = $("[data-worn-gallery-image]", dialog);
+    var pagination = $(".worn-gallery-pagination", dialog);
+    var counter = $(".worn-gallery-count", dialog);
+    function showImage(nextIndex) {
+      index = (nextIndex + images.length) % images.length;
+      image.src = images[index];
+      image.alt = (gallery.alt || gallery.name) + " — view " + (index + 1);
+      counter.textContent = (index + 1) + " / " + images.length;
+      pagination.innerHTML = images.map(function (_, dotIndex) {
+        return '<span class="worn-gallery-dot' + (dotIndex === index ? " is-active" : "") + '"></span>';
+      }).join("");
+    }
+    function close() {
+      root.innerHTML = "";
+      document.body.classList.remove("modal-open");
+      document.removeEventListener("keydown", handleKeydown);
+      if (opener && opener.isConnected) opener.focus();
+    }
+    function handleKeydown(event) {
+      if (event.key === "Escape") close();
+      else if (event.key === "ArrowRight" && images.length > 1) showImage(index + 1);
+      else if (event.key === "ArrowLeft" && images.length > 1) showImage(index - 1);
+    }
+    backdrop.addEventListener("click", function (event) { if (event.target === backdrop) close(); });
+    $(".worn-gallery-close", dialog).addEventListener("click", close);
+    var view = $("[data-worn-gallery-view]", dialog);
+    var swipeStart = null;
+    view.addEventListener("pointerdown", function (event) {
+      swipeStart = event.clientX;
+    });
+    view.addEventListener("pointerup", function (event) {
+      if (swipeStart === null) return;
+      var distance = event.clientX - swipeStart;
+      swipeStart = null;
+      if (Math.abs(distance) > 45 && images.length > 1) showImage(index + (distance < 0 ? 1 : -1));
+    });
+    view.addEventListener("pointercancel", function () { swipeStart = null; });
+    showImage(index);
+    document.addEventListener("keydown", handleKeydown);
+    document.body.classList.add("modal-open");
+    $(".worn-gallery-close", dialog).focus();
   }
   function accessoryPairings(item) {
     if (item.relatedAccessories && item.relatedAccessories.length) {
@@ -1308,9 +1502,221 @@
       alts: merge(storyDefaults.alts, stored.alts)
     };
   }
+  function getHomeContent() {
+    var stored = read(keys.home, {}) || {};
+    function merge(defaults, values) {
+      var source = values && typeof values === "object" ? values : {};
+      var result = {};
+      Object.keys(defaults).forEach(function (key) {
+        result[key] = typeof source[key] === "string" ? source[key] : defaults[key];
+      });
+      return result;
+    }
+    var hero = merge(homeDefaults.hero, stored.hero);
+    hero.slides = homeDefaults.hero.slides.map(function (fallback, index) {
+      var supplied = stored.hero && Array.isArray(stored.hero.slides) ? stored.hero.slides[index] : null;
+      return merge(fallback, supplied);
+    });
+    var intro = merge(homeDefaults.intro, stored.intro);
+    var wornSparkle = merge(homeDefaults.wornSparkle, stored.wornSparkle);
+    var suppliedLooks = stored.wornSparkle && Array.isArray(stored.wornSparkle.looks) ? stored.wornSparkle.looks : homeDefaults.wornSparkle.looks;
+    wornSparkle.looks = suppliedLooks.slice(0, 8).map(function (look, index) {
+      var result = merge(homeDefaults.wornSparkle.looks[index] || { id: "look-" + (index + 1), name: "", detail: "", image: "", alt: "" }, look);
+      var images = look && Array.isArray(look.images)
+        ? look.images.filter(function (image) { return typeof image === "string" && image; })
+        : (works.find(function (item) { return item.image === result.image; }) || {}).images;
+      result.images = Array.isArray(images) ? images.slice() : [];
+      if (result.image && result.images.indexOf(result.image) === -1) result.images.unshift(result.image);
+      return result;
+    });
+    return { hero: hero, intro: intro, wornSparkle: wornSparkle };
+  }
   function validStoryImageSource(source) {
     return !/^(javascript|file|http):/i.test(source)
       && (!/^data:/i.test(source) || /^data:image\/jpeg;base64,/i.test(source));
+  }
+  function validHomeVideoSource(source) {
+    return !/^(javascript|file|http|data):/i.test(source)
+      && (!source || /\.(mp4|webm)(?:[?#].*)?$/i.test(source));
+  }
+  function validSiteLink(source) {
+    return !/^(javascript|data|file|http):/i.test(source);
+  }
+  function setupHeroHeaderGlass() {
+    if (document.body.dataset.page !== "home") return;
+    var headerElement = $("#site-header");
+    var hero = $(".hero");
+    if (!headerElement || !hero) return;
+    var scheduled = false;
+    function updateGlass() {
+      scheduled = false;
+      var headerRect = headerElement.getBoundingClientRect();
+      var heroRect = hero.getBoundingClientRect();
+      var overlaps = heroRect.top < headerRect.bottom && heroRect.bottom > headerRect.top;
+      if (!overlaps) {
+        headerElement.classList.remove("hero-underlay");
+        headerElement.style.removeProperty("--hero-glass-progress");
+        headerElement.style.removeProperty("--hero-glass-alpha");
+        return;
+      }
+      var progress = Math.max(0, Math.min(1, (headerRect.bottom - heroRect.top) / Math.max(1, headerRect.height)));
+      headerElement.classList.add("hero-underlay");
+      headerElement.style.setProperty("--hero-glass-progress", progress.toFixed(3));
+      headerElement.style.setProperty("--hero-glass-alpha", (0.1 + (1 - progress) * 0.8).toFixed(3));
+    }
+    function scheduleUpdate() {
+      if (scheduled) return;
+      scheduled = true;
+      window.requestAnimationFrame(updateGlass);
+    }
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    updateGlass();
+  }
+  function setupHomeSlideshow(slides) {
+    var host = $("[data-home-slides]");
+    var controls = $("[data-home-slide-controls]");
+    var indexDisplay = $(".hero-index");
+    if (!host || !controls) return;
+    if (host._slideTimer) window.clearInterval(host._slideTimer);
+    var available = slides.filter(function (slide) { return slide.image && validStoryImageSource(slide.image); });
+    if (!available.length) available = homeDefaults.hero.slides;
+    var current = 0;
+    var paused = false;
+    host.innerHTML = available.map(function (slide, index) {
+      return '<figure class="hero-slide"><img src="' + escapeHtml(slide.image) + '" alt="' + escapeHtml(slide.alt) + '" ' + (index ? 'loading="lazy"' : 'fetchpriority="high"') + '><figcaption>' + escapeHtml(slide.caption) + '</figcaption></figure>';
+    }).join("");
+    controls.innerHTML = available.map(function (_, index) {
+      return '<button type="button" class="hero-slide-dot" data-slide-index="' + index + '" aria-label="Show look ' + (index + 1) + '"></button>';
+    }).join("");
+    var figures = $$(".hero-slide", host);
+    var dots = $$(".hero-slide-dot", controls);
+    function paint() {
+      figures.forEach(function (figure, index) {
+        figure.classList.toggle("is-active", index === current);
+        figure.classList.toggle("is-before", index === (current - 1 + figures.length) % figures.length);
+        figure.classList.toggle("is-after", index === (current + 1) % figures.length);
+      });
+      dots.forEach(function (dot, index) {
+        var active = index === current;
+        dot.classList.toggle("is-active", active);
+        dot.setAttribute("aria-current", active ? "true" : "false");
+      });
+      if (indexDisplay) indexDisplay.innerHTML = String(current + 1).padStart(2, "0") + ' <span>—</span> ' + String(available.length).padStart(2, "0");
+    }
+    function moveTo(index) {
+      current = (index + available.length) % available.length;
+      paint();
+    }
+    controls.onclick = function (event) {
+      var button = event.target.closest("button[data-slide-index]");
+      if (button) moveTo(Number(button.dataset.slideIndex));
+    };
+    host.onmouseenter = function () { paused = true; };
+    host.onmouseleave = function () { paused = false; };
+    host.onfocusin = function () { paused = true; };
+    host.onfocusout = function () { paused = false; };
+    var pointerStart = null;
+    host.onpointerdown = function (event) { pointerStart = event.clientX; };
+    host.onpointerup = function (event) {
+      if (pointerStart === null) return;
+      var distance = event.clientX - pointerStart;
+      pointerStart = null;
+      if (Math.abs(distance) > 45) moveTo(current + (distance < 0 ? 1 : -1));
+    };
+    paint();
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (available.length > 1 && !reduceMotion) {
+      host._slideTimer = window.setInterval(function () {
+        if (!paused) moveTo(current + 1);
+      }, 4800);
+    }
+  }
+  function applyHomeContent() {
+    if (document.body.dataset.page !== "home") return;
+    var content = getHomeContent();
+    $$("[data-home-copy]").forEach(function (element) {
+      var section = element.dataset.homeCopy.indexOf("worn") === 0 || element.dataset.homeCopy === "wornIntro" ? content.wornSparkle
+        : element.dataset.homeCopy.indexOf("intro") === 0 ? content.intro : content.hero;
+      var field = element.dataset.homeCopy.replace(/^hero|^intro|^worn/, "");
+      field = field.charAt(0).toLowerCase() + field.slice(1);
+      var value = section[field] || "";
+      element.innerHTML = brandTextMarkup(value);
+      if (element.dataset.homeCopy === "wornIntro") element.hidden = !value;
+    });
+    $$("[data-home-link]").forEach(function (link) {
+      var group = link.dataset.homeLink === "wornLink" ? content.wornSparkle : content.hero;
+      var href = link.dataset.homeLink === "wornLink" ? group.linkHref
+        : link.dataset.homeLink === "heroPrimary" ? group.primaryHref : group.secondaryHref;
+      link.href = validSiteLink(href) ? href : "women.html";
+    });
+    var poster = $("[data-home-poster]");
+    var video = $("[data-home-video]");
+    if (poster) {
+      var posterSource = validStoryImageSource(content.intro.poster) ? content.intro.poster : homeDefaults.intro.poster;
+      poster.src = posterSource;
+    }
+    var introVisuals = $("[data-home-intro-visuals]");
+    if (introVisuals) {
+      introVisuals.innerHTML = content.hero.slides.filter(function (slide) {
+        return slide.image && validStoryImageSource(slide.image);
+      }).map(function (slide, index) {
+        return '<img src="' + escapeHtml(slide.image) + '" alt="" style="animation-delay:-' + (index * 5) + 's">';
+      }).join("");
+    }
+    if (video) {
+      var videoSource = content.intro.video.trim();
+      if (!validHomeVideoSource(videoSource)) videoSource = "";
+      var introSection = $("[data-home-intro]");
+      if (introSection) introSection.classList.toggle("has-video", !!videoSource);
+      video.onerror = function () {
+        if (introSection) introSection.classList.remove("has-video");
+        console.error("Could not load the homepage intro video:", video.error || new Error("The video source is unavailable."));
+      };
+      if (video.getAttribute("src") !== videoSource) {
+        video.pause();
+        if (videoSource) {
+          video.src = videoSource;
+          video.hidden = false;
+          video.load();
+          var playback = video.play();
+          if (playback && typeof playback.catch === "function") playback.catch(function (error) {
+            console.error("Could not start the homepage intro video:", error);
+          });
+        } else {
+          video.removeAttribute("src");
+          video.hidden = true;
+        }
+      }
+    }
+    var worn = $("[data-worn-sparkle]");
+    var wornGalleries = [];
+    if (worn) worn.innerHTML = content.wornSparkle.looks.filter(function (look) {
+      return look.image && validStoryImageSource(look.image);
+    }).map(function (look) {
+      var id = wornLookInspirationId(look);
+      var saved = currentInspiration().indexOf(id) !== -1;
+      var galleryIndex = wornGalleries.push({
+        name: look.name,
+        detail: look.detail,
+        alt: look.alt,
+        images: wornLookGalleryImages(look)
+      }) - 1;
+      return '<article class="worn-card" role="listitem"><span class="worn-hanger" aria-hidden="true"><svg viewBox="0 0 30 20" focusable="false"><path d="M14 8c1.4-2.2 4.5-2.4 4.5-5a2.5 2.5 0 0 0-5 0M14 8 27 18H3L14 8Z"></path></svg></span><div class="worn-image"><button class="worn-gallery-open" type="button" data-worn-gallery="' + galleryIndex + '" aria-label="View photo angles of ' + escapeHtml(look.name) + '"><img src="' + escapeHtml(look.image) + '" alt="' + escapeHtml(look.alt || look.name) + '" loading="lazy" draggable="false"></button><span class="worn-gem">✧</span><button class="save-inspiration' + (saved ? " saved" : "") + '" type="button" data-save="' + escapeHtml(id) + '" data-home-worn-save aria-label="' + (saved ? "Remove from" : "Add to") + ' inspiration" aria-pressed="' + saved + '">' + (saved ? "♥" : "♡") + '</button></div><div class="worn-meta"><h3>' + brandTextMarkup(look.name) + '</h3><p>' + brandTextMarkup(look.detail) + '</p></div></article>';
+    }).join("");
+    if (worn) $$("[data-worn-gallery]", worn).forEach(function (button) {
+      button.addEventListener("click", function () {
+        openWornGallery(wornGalleries[Number(button.dataset.wornGallery)]);
+      });
+    });
+    if (worn) $$("[data-save]", worn).forEach(function (button) {
+      button.addEventListener("click", function (event) {
+        event.stopPropagation();
+        toggleInspiration(button.dataset.save);
+      });
+    });
+    setupWornCarousel();
+    setupHomeSlideshow(content.hero.slides);
   }
   function applyStoryContent() {
     if (document.body.dataset.page !== "story") return;
@@ -1507,7 +1913,8 @@
       var orders = results[1].data || [];
       var profile = supabaseProfile || {};
       var customerName = profile.full_name || (supabaseUser.user_metadata && supabaseUser.user_metadata.full_name) || supabaseUser.email || "there";
-      var savedItems = works.concat(accessories).filter(function (item) { return supabaseSavedIds.indexOf(item.id) !== -1; });
+      var saved = savedInspirationItems(supabaseSavedIds);
+      var savedCount = saved.products.length + saved.wornLooks.length;
       var orderMarkup = orders.length ? '<div class="account-order-list">' + orders.map(function (order) {
         var items = order.order_items || [];
         var timeline = (order.order_status_history || []).map(function (entry) {
@@ -1517,7 +1924,7 @@
           return '<li><span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '</span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div><details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
       }).join("") + '</div>' : '<p class="empty-state">Your order history will appear here after you place an order.</p>';
-      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ONLINE ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(customerName.split(" ")[0]) + '.</em></h1><p>Your bag, saved inspiration and order updates sync with your account.</p></div><button class="admin-btn" id="supabase-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a><a class="text-link" href="#cart-section">View your bag · <span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span></a></div>' + (supabaseAccountError ? '<p class="account-error" role="alert">' + escapeHtml(supabaseAccountError) + '</p>' : '') + '<section class="account-cart" id="cart-section"><div class="section-heading"><div><p class="eyebrow">YOUR BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span> items</span></div>' + cartRowsMarkup(supabaseCartRows) + (supabaseCartRows.length ? '<form class="checkout-form" id="checkout-form"><h3>Delivery details</h3><div class="form-pair"><label>Name<input name="name" autocomplete="name" value="' + escapeHtml(profile.full_name || customerName) + '" required></label><label>Phone or WhatsApp<input name="phone" type="tel" autocomplete="tel" value="' + escapeHtml(profile.phone || "") + '" required></label></div><label>Delivery address<textarea name="address" rows="3" autocomplete="street-address" required></textarea></label><p class="checkout-note">Payment is arranged directly with the atelier. Your order total is calculated from current product prices.</p><button class="button" type="submit">Place order <span>↗</span></button><p class="form-message" aria-live="polite"></p></form>' : '') + '</section><section class="account-orders"><div class="section-heading"><div><p class="eyebrow">YOUR PURCHASES</p><h2>Order history</h2></div><span class="collection-count">' + orders.length + (orders.length === 1 ? " order" : " orders") + '</span></div>' + orderMarkup + '</section><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Liked inspiration</h2></div><span class="collection-count">' + savedItems.length + (savedItems.length === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedItems.length ? '<div class="work-grid">' + savedItems.map(function (item) { return card(item, accessories.indexOf(item) !== -1, "SAVED FOR YOU"); }).join("") + '</div>' : '<p class="empty-state">Tap the heart on a design or accessory to keep it here.</p>') + '</section></section>';
+      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ONLINE ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(customerName.split(" ")[0]) + '.</em></h1><p>Your bag, saved inspiration and order updates sync with your account.</p></div><button class="admin-btn" id="supabase-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a><a class="text-link" href="#cart-section">View your bag · <span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span></a></div>' + (supabaseAccountError ? '<p class="account-error" role="alert">' + escapeHtml(supabaseAccountError) + '</p>' : '') + '<section class="account-cart" id="cart-section"><div class="section-heading"><div><p class="eyebrow">YOUR BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span> items</span></div>' + cartRowsMarkup(supabaseCartRows) + (supabaseCartRows.length ? '<form class="checkout-form" id="checkout-form"><h3>Delivery details</h3><div class="form-pair"><label>Name<input name="name" autocomplete="name" value="' + escapeHtml(profile.full_name || customerName) + '" required></label><label>Phone or WhatsApp<input name="phone" type="tel" autocomplete="tel" value="' + escapeHtml(profile.phone || "") + '" required></label></div><label>Delivery address<textarea name="address" rows="3" autocomplete="street-address" required></textarea></label><p class="checkout-note">Payment is arranged directly with the atelier. Your order total is calculated from current product prices.</p><button class="button" type="submit">Place order <span>↗</span></button><p class="form-message" aria-live="polite"></p></form>' : '') + '</section><section class="account-orders"><div class="section-heading"><div><p class="eyebrow">YOUR PURCHASES</p><h2>Order history</h2></div><span class="collection-count">' + orders.length + (orders.length === 1 ? " order" : " orders") + '</span></div>' + orderMarkup + '</section><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Liked inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
       $$(".work-card", root).forEach(function (element) {
         var item = accessories.find(function (entry) { return entry.id === element.dataset.item; });
         if (!item) return;
@@ -1588,9 +1995,9 @@
     }
     var account = currentAccount();
     if (account) {
-      var savedIds = currentInspiration();
-      var savedItems = works.concat(accessories).filter(function (item) { return savedIds.indexOf(item.id) !== -1; });
-      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(account.name.split(" ")[0]) + '.</em></h1><p>Your saved designs and finishing touches live here.</p></div><button class="admin-btn" id="account-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a></div><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Saved inspiration</h2></div><span class="collection-count">' + savedItems.length + (savedItems.length === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedItems.length ? '<div class="work-grid">' + savedItems.map(function (item) { return card(item, accessories.indexOf(item) !== -1, "SAVED FOR YOU"); }).join("") + '</div>' : '<p class="empty-state">You haven’t saved anything yet. Tap the heart on a design or accessory to keep it here.</p>') + '</section></section>';
+      var saved = savedInspirationItems(currentInspiration());
+      var savedCount = saved.products.length + saved.wornLooks.length;
+      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(account.name.split(" ")[0]) + '.</em></h1><p>Your saved designs and finishing touches live here.</p></div><button class="admin-btn" id="account-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a></div><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Saved inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">You haven’t saved anything yet. Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
       if (supabaseIsConfigured()) {
         $(".account-shortcuts", root).insertAdjacentHTML("beforeend", '<a class="text-link" href="account.html">Sign in to online orders <span>↗</span></a>');
       }
@@ -1698,7 +2105,7 @@
     var root = $("#admin-root");
     if (!root) return;
   
-    root.innerHTML = '<div class="admin-head"><div><p class="eyebrow">ATELIER NOTES · LOCAL PREVIEW</p><h1>Your studio, at a glance.</h1><p>Bookings and interest recorded on this browser.</p></div><div class="admin-tools"><button class="admin-btn" id="admin-export">Export bookings CSV</button><button class="admin-btn" id="admin-clear">Clear preview data</button></div></div><div class="admin-note"><b>Preview mode:</b> data is saved in this browser’s local storage and is not shared with other visitors or devices. To collect live customer data across devices, connect a secure backend before publishing.</div><nav class="admin-tabs" aria-label="Dashboard sections"><button class="admin-tab active" data-tab="overview">Overview</button><button class="admin-tab" data-tab="bookings">Fitting requests</button><button class="admin-tab" data-tab="customers">Registered customers</button><button class="admin-tab" data-tab="interest">Most viewed & saved</button><button class="admin-tab" data-tab="captions">Design captions</button><button class="admin-tab" data-tab="story">Our story</button></nav><section class="admin-section" id="admin-overview"></section><section class="admin-section" id="admin-bookings" hidden></section><section class="admin-section" id="admin-customers" hidden></section><section class="admin-section" id="admin-interest" hidden></section><section class="admin-section" id="admin-captions" hidden></section><section class="admin-section" id="admin-story" hidden></section>';
+    root.innerHTML = '<div class="admin-head"><div><p class="eyebrow">ATELIER NOTES · LOCAL PREVIEW</p><h1>Your studio, at a glance.</h1><p>Bookings and interest recorded on this browser.</p></div><div class="admin-tools"><button class="admin-btn" id="admin-export">Export bookings CSV</button><button class="admin-btn" id="admin-clear">Clear preview data</button></div></div><div class="admin-note"><b>Preview mode:</b> data is saved in this browser’s local storage and is not shared with other visitors or devices. To collect live customer data across devices, connect a secure backend before publishing.</div><nav class="admin-tabs" aria-label="Dashboard sections"><button class="admin-tab active" data-tab="overview">Overview</button><button class="admin-tab" data-tab="bookings">Fitting requests</button><button class="admin-tab" data-tab="customers">Registered customers</button><button class="admin-tab" data-tab="interest">Most viewed & saved</button><button class="admin-tab" data-tab="captions">Design captions</button><button class="admin-tab" data-tab="story">Our story</button><button class="admin-tab" data-tab="home">Homepage</button></nav><section class="admin-section" id="admin-overview"></section><section class="admin-section" id="admin-bookings" hidden></section><section class="admin-section" id="admin-customers" hidden></section><section class="admin-section" id="admin-interest" hidden></section><section class="admin-section" id="admin-captions" hidden></section><section class="admin-section" id="admin-story" hidden></section><section class="admin-section" id="admin-home" hidden></section>';
     root.innerHTML = root.innerHTML
       .replace("ATELIER NOTES · LOCAL PREVIEW", "STUDIO ADMIN · GITHUB PAGES")
       .replace("Bookings and interest recorded on this browser.", "Storefront edits publish to GitHub; visitor activity is local to this browser.")
@@ -1712,6 +2119,7 @@
     refreshAdmin();
     renderCaptionEditor();
     renderStoryEditor();
+    renderHomeEditor();
     renderCatalogEditor();
     $$(".admin-tab", root).forEach(function (tab) {
       tab.addEventListener("click", function () {
@@ -1775,7 +2183,7 @@
     oldMainImageField.replaceWith(imageManager);
     if (oldGalleryField) oldGalleryField.remove();
     var imageList = $(".product-image-list", imageManager);
-    $(".catalog-help", host).textContent = "Edit product names, descriptions, regular and sale prices, sizes, stock, new status and photos here. Leave sale price blank when the item is not discounted. Accessory galleries start with placeholder atelier photos; replace them with product photos. Save to commit changes to GitHub; GitHub Pages deploys them to the live site.";
+    $(".catalog-help", host).textContent = "Edit product names, descriptions, regular and sale prices, sizes, stock, new status and photos here. Choose whether a design appears in the homepage collection. Leave sale price blank when the item is not discounted. Accessory galleries start with placeholder atelier photos; replace them with product photos. Save to commit changes to GitHub; GitHub Pages deploys them to the live site.";
     var message = $(".product-save-message", host);
     var submit = $('button[type="submit"]', form);
     var editKind = "";
@@ -1816,6 +2224,16 @@
     isNewInput.name = "isNew";
     isNewField.appendChild(isNewInput);
     isNewField.appendChild(document.createTextNode(" Mark this product as new"));
+    var homeCollectionField = document.createElement("label");
+    homeCollectionField.className = "product-new-field";
+    homeCollectionField.dataset.productField = "design";
+    var homeCollectionInput = document.createElement("input");
+    homeCollectionInput.type = "checkbox";
+    homeCollectionInput.name = "showOnHome";
+    homeCollectionInput.checked = true;
+    homeCollectionField.appendChild(homeCollectionInput);
+    homeCollectionField.appendChild(document.createTextNode(" Show this design in the homepage collection"));
+    var initialShowOnHome = homeCollectionInput.checked;
     function editorSection(title, fields, sectionClass) {
       var section = document.createElement("section");
       section.className = "product-editor-section" + (sectionClass ? " " + sectionClass : "");
@@ -1832,7 +2250,7 @@
     editorGrid.innerHTML = "";
     editorGrid.appendChild(editorSection("Basics", [editorFields.kind, editorFields.name, editorFields.category], "product-editor-basics"));
     editorGrid.appendChild(editorSection("Pricing and availability", [editorFields.price, salePriceField, sizesField, quantityField, isNewField], "product-editor-pricing"));
-    editorGrid.appendChild(editorSection("Details", [editorFields.recipient, editorFields.type, editorFields.tagline, editorFields.description], "product-editor-details"));
+    editorGrid.appendChild(editorSection("Details", [editorFields.recipient, homeCollectionField, editorFields.type, editorFields.tagline, editorFields.description], "product-editor-details"));
     editorGrid.appendChild(editorSection("Pictures", [imageManager], "product-editor-pictures"));
     function updateImageRows() {
       $$(".product-image-row", imageList).forEach(function (row, index) {
@@ -1974,6 +2392,7 @@
     updateFields();
     function hasUnsavedProductChanges() {
       if (form.elements.id.value || isNewInput.checked) return true;
+      if (homeCollectionInput.checked !== initialShowOnHome) return true;
       var names = ["name", "category", "recipient", "price", "salePrice", "sizes", "quantity", "tagline", "description"];
       if (names.some(function (name) { return String(form.elements[name].value || "").trim() !== ""; })) return true;
       return $$(".product-image-row", imageList).some(function (row) {
@@ -2047,6 +2466,7 @@
       };
       if (kind === "design") {
         item.recipient = String(data.get("recipient") || "").trim();
+        item.showOnHome = data.get("showOnHome") === "on";
         if (index !== -1) item.relatedAccessories = target[index].relatedAccessories || [];
       }
       else {
@@ -2085,6 +2505,8 @@
         setImageRows(itemImages(item));
         form.elements.recipient.value = item.recipient || "";
         form.elements.type.value = item.type || "clutch";
+        homeCollectionInput.checked = item.showOnHome !== false;
+        initialShowOnHome = homeCollectionInput.checked;
         form.elements.price.value = item.price === null || item.price === undefined ? "" : item.price;
         form.elements.salePrice.value = item.salePrice === null || item.salePrice === undefined ? "" : item.salePrice;
         form.elements.sizes.value = productSizes(item).join(", ");
@@ -2262,6 +2684,223 @@
     }).catch(function (error) {
       host.innerHTML = '<div class="admin-panel"><p class="eyebrow">ONLINE ORDER MANAGEMENT</p><h2>Order dashboard unavailable</h2><p class="account-error" role="alert">' + escapeHtml(error.message || "Could not load orders.") + '</p><button class="admin-btn" id="admin-order-retry" type="button">Try again</button></div>';
       $("#admin-order-retry", host).addEventListener("click", renderAdminOrders);
+    });
+  }
+  function renderHomeEditor() {
+    var host = $("#admin-home");
+    if (!host) return;
+    var content = getHomeContent();
+    function field(path, label, value, multiline) {
+      var control = multiline
+        ? '<textarea rows="3" data-home-field="' + path + '">' + escapeHtml(value) + '</textarea>'
+        : '<input type="text" data-home-field="' + path + '" value="' + escapeHtml(value) + '">';
+      return '<label class="story-admin-field">' + escapeHtml(label) + control + '</label>';
+    }
+    function imageEditor(path, source, label) {
+      return '<div class="home-admin-image" data-home-image-editor><div class="story-admin-image-preview"><img data-home-image-preview' + (source ? ' src="' + escapeHtml(source) + '"' : ' hidden') + ' alt=""><span data-home-image-empty' + (source ? ' hidden' : '') + '>Image preview</span></div><div class="story-admin-image-fields"><label>' + escapeHtml(label) + '<input type="text" data-home-image="' + path + '" value="' + escapeHtml(source) + '" placeholder="assets/photo.jpg"></label><div class="story-admin-image-actions"><button class="admin-btn" type="button" data-home-image-pick>Choose photo</button><input type="file" accept="image/*" data-home-image-file hidden></div></div></div>';
+    }
+    function lookAngleMarkup(lookIndex, imageIndex, source) {
+      return '<div class="home-admin-look-angle" data-home-look-angle>' + imageEditor("wornSparkle.looks." + lookIndex + ".images." + imageIndex, source, "Photo angle " + (imageIndex + 1)) + '<button class="admin-btn home-admin-look-angle-remove" type="button" data-home-look-angle-remove>Remove angle</button></div>';
+    }
+    function lookMarkup(look, index) {
+      var angles = Array.isArray(look.images) ? look.images.slice(1) : [];
+      while (angles.length < 2) angles.push("");
+      return '<article class="home-admin-look" data-home-look><div class="home-admin-look-heading"><h3>Worn look ' + (index + 1) + '</h3><button class="admin-btn" type="button" data-home-look-remove>Remove look</button></div><div class="story-admin-fields"><input type="hidden" data-home-field="wornSparkle.looks.' + index + '.id" value="' + escapeHtml(look.id) + '">' + field("wornSparkle.looks." + index + ".name", "Person or look name", look.name) + field("wornSparkle.looks." + index + ".detail", "Occasion / caption", look.detail) + field("wornSparkle.looks." + index + ".alt", "Photo description", look.alt) + '</div>' + imageEditor("wornSparkle.looks." + index + ".image", look.image, "Look photograph") + '<div class="home-admin-look-angles" data-home-look-angles>' + angles.map(function (source, angleIndex) { return lookAngleMarkup(index, angleIndex + 1, source); }).join("") + '</div><button class="admin-btn" type="button" data-home-look-add-angle>+ Add photo angle</button></article>';
+    }
+    var slideEditors = content.hero.slides.map(function (slide, index) {
+      return '<details class="story-admin-group"' + (index === 0 ? " open" : "") + '><summary>Slideshow image ' + (index + 1) + '</summary><div class="story-admin-group-content"><div class="story-admin-fields">' + field("hero.slides." + index + ".alt", "Image description", slide.alt) + field("hero.slides." + index + ".caption", "Image caption", slide.caption) + '</div>' + imageEditor("hero.slides." + index + ".image", slide.image, "Slide photograph") + '</div></details>';
+    }).join("");
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">MAKE THE FIRST IMPRESSION YOURS</p><h2>Edit the homepage</h2><p class="catalog-help">Manage the five-image hero slideshow, intro video and Worn in Sparkle features. Image and video uploads are added to the repository when you publish.</p><form id="home-editor-form" class="story-admin-form"><details class="story-admin-group" open><summary>Hero words and calls to action</summary><div class="story-admin-group-content"><div class="story-admin-fields">' +
+      field("hero.eyebrow", "Eyebrow", content.hero.eyebrow) +
+      field("hero.title", "Headline", content.hero.title) +
+      field("hero.titleAccent", "Highlighted headline", content.hero.titleAccent) +
+      field("hero.primaryLabel", "Main button", content.hero.primaryLabel) +
+      field("hero.primaryHref", "Main button link", content.hero.primaryHref) +
+      field("hero.secondaryLabel", "Second button", content.hero.secondaryLabel) +
+      field("hero.secondaryHref", "Second button link", content.hero.secondaryHref) +
+      '</div></div></details><details class="story-admin-group"><summary>Automated slideshow · 5 images</summary><div class="story-admin-group-content home-admin-slides">' + slideEditors + '</div></details><details class="story-admin-group"><summary>Intro video and wording</summary><div class="story-admin-group-content"><div class="story-admin-fields">' +
+      field("intro.eyebrow", "Section label", content.intro.eyebrow) +
+      field("intro.title", "Headline", content.intro.title) +
+      field("intro.titleAccent", "Highlighted headline", content.intro.titleAccent) +
+      '</div><div class="home-admin-video"><label class="story-admin-field">Video path or HTTPS MP4/WebM URL<input type="text" data-home-video value="' + escapeHtml(content.intro.video) + '" placeholder="assets/atelier-intro.mp4"></label><div class="story-admin-image-actions"><button class="admin-btn" type="button" data-home-video-pick>Upload intro video</button><input type="file" accept="video/mp4,video/webm" data-home-video-file hidden><span class="catalog-help">MP4 or WebM, up to 15 MB. A still image remains visible until a video is added.</span></div></div>' + imageEditor("intro.poster", content.intro.poster, "Video poster / fallback image") + '</div></details><details class="story-admin-group"><summary>Worn in Sparkle · copy and featured looks</summary><div class="story-admin-group-content"><div class="story-admin-fields">' +
+      field("wornSparkle.eyebrow", "Section label", content.wornSparkle.eyebrow) +
+      field("wornSparkle.title", "Headline", content.wornSparkle.title) +
+      field("wornSparkle.titleAccent", "Highlighted headline", content.wornSparkle.titleAccent) +
+      field("wornSparkle.intro", "Optional introduction", content.wornSparkle.intro, true) +
+      field("wornSparkle.linkLabel", "Button label", content.wornSparkle.linkLabel) +
+      field("wornSparkle.linkHref", "Button link", content.wornSparkle.linkHref) +
+      '</div><div class="home-admin-looks" data-home-looks>' + content.wornSparkle.looks.map(lookMarkup).join("") + '</div><button class="admin-btn home-admin-add-look" type="button" data-home-look-add>Add a worn look</button></div></details><div class="product-form-actions"><button class="button" type="submit">Publish homepage changes <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+    var form = $("#home-editor-form", host);
+    var message = $(".home-save-message", form);
+    function updateImagePreview(editor) {
+      var input = $("[data-home-image]", editor);
+      var preview = $("[data-home-image-preview]", editor);
+      var emptyPreview = $("[data-home-image-empty]", editor);
+      var source = input.value.trim();
+      if (source && validStoryImageSource(source)) {
+        preview.src = source;
+        preview.hidden = false;
+        emptyPreview.hidden = true;
+      } else {
+        preview.removeAttribute("src");
+        preview.hidden = true;
+        emptyPreview.hidden = false;
+        emptyPreview.textContent = source ? "Preview unavailable" : "Image preview";
+      }
+    }
+    function bindImageEditors(root) {
+      $$("[data-home-image-editor]", root).forEach(function (editor) {
+        var input = $("[data-home-image]", editor);
+        var preview = $("[data-home-image-preview]", editor);
+        var fileInput = $("[data-home-image-file]", editor);
+        $("[data-home-image-pick]", editor).onclick = function () { fileInput.click(); };
+        input.oninput = function () { updateImagePreview(editor); };
+        preview.onerror = function () {
+          preview.hidden = true;
+          $("[data-home-image-empty]", editor).hidden = false;
+          $("[data-home-image-empty]", editor).textContent = "Preview unavailable";
+        };
+        fileInput.onchange = function () {
+          var file = fileInput.files && fileInput.files[0];
+          if (!file) return;
+          if (file.type.indexOf("image/") !== 0) {
+            message.textContent = "Choose an image file for this homepage photo.";
+            fileInput.value = "";
+            return;
+          }
+          message.textContent = "Preparing photo…";
+          compressImageFile(file).then(function (imageData) {
+            input.value = imageData;
+            updateImagePreview(editor);
+            message.textContent = "Photo ready. Publish the homepage changes to keep it.";
+          }).catch(function (error) {
+            message.textContent = "We couldn’t prepare that photo: " + error.message;
+          }).then(function () { fileInput.value = ""; });
+        };
+      });
+    }
+    bindImageEditors(form);
+    var addLook = $("[data-home-look-add]", form);
+    addLook.onclick = function () {
+      var looks = $("[data-home-looks]", form);
+      if ($$("[data-home-look]", looks).length >= 8) {
+        message.textContent = "You can feature up to eight worn looks.";
+        return;
+      }
+      var index = $$("[data-home-look]", looks).length;
+      var id = "custom-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      looks.insertAdjacentHTML("beforeend", lookMarkup({ id: id, name: "", detail: "", image: "", images: [], alt: "" }, index));
+      bindImageEditors(looks.lastElementChild);
+    };
+    form.onclick = function (event) {
+      var addAngle = event.target.closest("[data-home-look-add-angle]");
+      if (addAngle) {
+        var look = addAngle.closest("[data-home-look]");
+        var lookIndex = $$("[data-home-look]", form).indexOf(look);
+        var angles = $("[data-home-look-angles]", look);
+        var imageIndex = $$("[data-home-look-angle]", angles).length + 1;
+        angles.insertAdjacentHTML("beforeend", lookAngleMarkup(lookIndex, imageIndex, ""));
+        bindImageEditors(angles.lastElementChild);
+        return;
+      }
+      var removeAngle = event.target.closest("[data-home-look-angle-remove]");
+      if (removeAngle) {
+        var angleLook = removeAngle.closest("[data-home-look]");
+        var angleLookIndex = $$("[data-home-look]", form).indexOf(angleLook);
+        var angleList = $("[data-home-look-angles]", angleLook);
+        removeAngle.closest("[data-home-look-angle]").remove();
+        $$("[data-home-look-angle]", angleList).forEach(function (angle, index) {
+          $("[data-home-image]", angle).dataset.homeImage = "wornSparkle.looks." + angleLookIndex + ".images." + (index + 1);
+        });
+        return;
+      }
+      var remove = event.target.closest("[data-home-look-remove]");
+      if (!remove) return;
+      remove.closest("[data-home-look]").remove();
+      $$("[data-home-look]", form).forEach(function (look, index) {
+        $("h3", look).textContent = "Worn look " + (index + 1);
+        $$("[data-home-field]", look).forEach(function (input) {
+          input.dataset.homeField = input.dataset.homeField.replace(/wornSparkle\.looks\.\d+\./, "wornSparkle.looks." + index + ".");
+        });
+        $$("[data-home-image]", look).forEach(function (image) {
+          image.dataset.homeImage = image.dataset.homeImage.replace(/wornSparkle\.looks\.\d+\./, "wornSparkle.looks." + index + ".");
+        });
+      });
+    };
+    var videoInput = $("[data-home-video]", form);
+    var videoFile = $("[data-home-video-file]", form);
+    $("[data-home-video-pick]", form).onclick = function () { videoFile.click(); };
+    videoFile.onchange = function () {
+      var file = videoFile.files && videoFile.files[0];
+      if (!file) return;
+      if (!/^video\/(mp4|webm)$/.test(file.type) || file.size > 15 * 1024 * 1024) {
+        message.textContent = "Choose an MP4 or WebM video no larger than 15 MB.";
+        videoFile.value = "";
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        videoInput.value = String(reader.result || "");
+        message.textContent = "Video ready. Publish the homepage changes to upload it.";
+      };
+      reader.onerror = function () { message.textContent = "The selected video could not be read."; };
+      reader.readAsDataURL(file);
+      videoFile.value = "";
+    };
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!githubToken) { message.textContent = "Connect GitHub above before publishing homepage changes."; return; }
+      var updated = getHomeContent();
+      function setPath(target, path, value) {
+        var parts = path.split(".");
+        var cursor = target;
+        parts.slice(0, -1).forEach(function (part) { cursor = cursor[part]; });
+        cursor[parts[parts.length - 1]] = value;
+      }
+      updated.wornSparkle.looks = $$("[data-home-look]", form).map(function () {
+        return { id: "", name: "", detail: "", image: "", images: [], alt: "" };
+      });
+      $$("[data-home-field]", form).forEach(function (input) {
+        setPath(updated, input.dataset.homeField, input.value.trim());
+      });
+      var invalidImage = false;
+      $$("[data-home-image]", form).forEach(function (input) {
+        var source = input.value.trim();
+        if (source && !validStoryImageSource(source)) {
+          invalidImage = true;
+          input.focus();
+          return;
+        }
+        setPath(updated, input.dataset.homeImage, source);
+      });
+      if (invalidImage) {
+        message.textContent = "Use a site asset path, HTTPS image URL, or uploaded image.";
+        return;
+      }
+      updated.wornSparkle.looks.forEach(function (look) {
+        var additionalAngles = Array.isArray(look.images) ? look.images.slice(1).filter(Boolean) : [];
+        look.images = [look.image].concat(additionalAngles).filter(Boolean);
+      });
+      var videoSource = videoInput.value.trim();
+      if (videoSource && !/^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=]+$/.test(videoSource) && !validHomeVideoSource(videoSource)) {
+        message.textContent = "Use an uploaded MP4/WebM file or a direct HTTPS / site-asset video path ending in .mp4 or .webm.";
+        videoInput.focus();
+        return;
+      }
+      updated.intro.video = videoSource;
+      if (!validSiteLink(updated.hero.primaryHref) || !validSiteLink(updated.hero.secondaryHref) || !validSiteLink(updated.wornSparkle.linkHref)) {
+        message.textContent = "Button links must use a site path or a secure HTTPS URL.";
+        return;
+      }
+      message.textContent = "Publishing homepage changes to GitHub…";
+      publishSiteContent({ home: updated }).then(function () {
+        renderHomeEditor();
+        record("home_content_updated");
+        $(".home-save-message", $("#home-editor-form")).textContent = "Published. The homepage will update after GitHub Pages finishes deploying.";
+        setGitHubStatus("Homepage changes committed. GitHub Pages deployment is in progress.");
+      }).catch(function (error) {
+        message.textContent = "We couldn’t publish the homepage changes: " + error.message;
+      });
     });
   }
   function renderStoryEditor() {
@@ -2521,12 +3160,14 @@
       accessories = catalog.accessories;
     }
     normalizeAccessoryImages();
+    applyHomeContent();
     applyStoryContent();
     setupCommerceEvents();
     header();
     footer();
     renderCollection();
     setupForms();
+    setupHeroHeaderGlass();
     record("page_view", document.body.dataset.page || "");
     if (document.body.dataset.page === "admin") admin();
     if (document.body.dataset.page === "account") renderAccount();
