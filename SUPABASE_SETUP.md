@@ -28,17 +28,24 @@ supabase link --project-ref YOUR_PROJECT_REF
 supabase functions deploy exchange-rates
 supabase functions deploy create-payment
 supabase functions deploy flutterwave-webhook
+supabase functions deploy paystack-webhook
 ```
 
 Set these Edge Function secrets in the Supabase dashboard or with `supabase secrets set`:
 
 - `FLUTTERWAVE_SECRET_KEY`
 - `FLUTTERWAVE_WEBHOOK_SECRET_HASH`
+- `PAYSTACK_SECRET_KEY`
+- `PAYSTACK_WEBHOOK_SECRET`
 - `SITE_URL` (the published site's origin, for example `https://example.com`)
 
 Supabase supplies its URL and service keys to Edge Functions at runtime. Keep all secret keys server-side; never add them to `config.js`.
 
 In Flutterwave, configure the webhook URL as `https://YOUR_PROJECT_REF.supabase.co/functions/v1/flutterwave-webhook`, subscribe to successful charge events, and use the webhook secret hash configured above. Test checkout and webhook delivery with Flutterwave test credentials before switching to live credentials.
+
+For Paystack, configure the webhook URL as `https://YOUR_PROJECT_REF.supabase.co/functions/v1/paystack-webhook` and subscribe to successful charge events. The webhook verifies the signature and checks the transaction with Paystack before confirming the order. Paystack checkout is currently restricted to NGN. Test with Paystack test credentials before using live credentials.
+
+Wise is shown as unavailable until the atelier has Wise Platform access and its supported payment/receive flow has been configured. Do not enter Wise credentials in the storefront.
 
 Confirm with Flutterwave that your account can accept EUR, USD, and GBP. If Flutterwave declines a selected currency, checkout reports the error and the customer can choose NGN instead.
 
@@ -46,10 +53,14 @@ The currency selector uses the CBN rate endpoint through the `exchange-rates` Ed
 
 ## Notifications and account behavior
 
-Paid consultations, payment confirmations, and order/tracking updates are queued in `notification_outbox` for the customer and `geeteee420@gmail.com`. **Email delivery is not active yet:** an email provider and sender function have not been selected or configured. Until that is done, requests and statuses are visible in the customer's online account and in the studio's online order dashboard; queued email messages remain pending.
+Paid consultations, payment confirmations, cancellation requests/resolutions, refunds, and order/tracking updates are queued in `notification_outbox` for the customer and the configured atelier email (currently `geeteee420@gmail.com`). **Email delivery is not active yet:** an email provider and sender function have not been selected or configured. Until that is done, requests and statuses are visible in the customer's online account and in the studio's online order dashboard; queued email messages remain pending.
 
-Customers must sign in to a confirmed online account before requesting a paid consultation or placing an order. They can choose an in-person meeting at the Lagos atelier or a video consultation. The consultation fee defaults to NGN 15,000 and can be changed by an admin in the online order dashboard. The current fee is converted to the selected supported currency at checkout. Custom-design reference photos are not uploaded with the request; customers can email them to the atelier after payment.
+Customers must sign in to a confirmed online account before requesting a paid consultation or placing an order. Their online profile stores contact details, a saved delivery address, and optional measurements; checkout pre-fills the saved name, phone, and address. They can choose an in-person meeting at the Lagos atelier or a video consultation. The consultation fee defaults to NGN 15,000 and can be changed by an admin in the online order dashboard. The current fee is converted to the selected supported currency at checkout. Custom-design reference photos are not uploaded with the request; customers can email them to the atelier after payment.
 
-Orders are paid through Flutterwave. A verified webhook confirms payment, records the transaction, clears the customer's online cart, and updates order history. Studio admins accept paid orders, enter courier and tracking details to mark them shipped, and confirm delivery. Customers can see payment and tracking updates in their online account.
+Orders can be paid through Flutterwave or Paystack. A verified provider webhook confirms payment, records the transaction, clears the customer's online cart, and updates order history. Studio admins accept paid orders, enter courier and tracking details to mark them shipped, and confirm delivery. Customers can see payment and tracking updates in their online account.
+
+Customers can request cancellation from their online account. Requests made within 24 hours of payment are eligible for a full refund; later requests are non-refundable. An admin must review each request. When an eligible request is approved, issue the refund manually in the original payment provider, then use **Mark refund processed** in the admin dashboard. The dashboard does not initiate refunds automatically.
+
+In the product editor, accessories default to **Ready to ship** and designs default to **Made to order**. Admins can change this per product; the selected fulfilment label is shown on the storefront, in the bag, and in order details.
 
 Existing browser-only preview accounts and saved inspiration remain local to the device and do not migrate into Supabase. On the account page, selecting “Remember me” keeps the customer signed in on that device after the browser is closed. Leaving it unchecked limits the session to the current browser session.

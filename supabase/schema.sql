@@ -208,9 +208,6 @@ alter table public.store_products add column if not exists fulfillment_status te
 alter table public.store_products drop constraint if exists store_products_fulfillment_status_check;
 alter table public.store_products add constraint store_products_fulfillment_status_check
   check (fulfillment_status in ('made_to_order', 'ready_to_ship'));
-update public.store_products
-set fulfillment_status = 'ready_to_ship'
-where kind = 'accessory' and fulfillment_status = 'made_to_order';
 alter table public.order_items add column if not exists fulfillment_status text not null default 'made_to_order';
 alter table public.order_items drop constraint if exists order_items_fulfillment_status_check;
 alter table public.order_items add constraint order_items_fulfillment_status_check
@@ -649,6 +646,9 @@ begin
   if p_status <> 'cancelled' and v_payment_status <> 'paid' then
     raise exception 'Payment must be verified before processing an order.';
   end if;
+  if p_status <> 'cancelled' and v_cancellation_status in ('requested', 'approved') then
+    raise exception 'Resolve the cancellation request before processing this order.';
+  end if;
   if p_status = 'cancelled' and v_payment_status = 'paid' and v_cancellation_status <> 'approved' then
     raise exception 'Review the customer cancellation request before cancelling a paid order.';
   end if;
@@ -920,11 +920,18 @@ begin
   if tg_op = 'UPDATE'
     and new.status is not distinct from old.status
     and new.tracking_number is not distinct from old.tracking_number
-    and new.payment_status is not distinct from old.payment_status then
+    and new.payment_status is not distinct from old.payment_status
+    and new.cancellation_status is not distinct from old.cancellation_status then
     return new;
   end if;
 
-  v_subject := 'Order ' || left(new.id::text, 8) || ' update: ' || new.status;
+  v_subject := 'Order ' || left(new.id::text, 8) || ' update: ' ||
+    case new.cancellation_status
+      when 'requested' then 'cancellation requested'
+      when 'approved' then 'cancellation approved'
+      when 'declined' then 'cancellation declined'
+      else new.status
+    end;
   v_payload := jsonb_build_object(
     'order_id', new.id,
     'status', new.status,
@@ -947,7 +954,12 @@ begin
     'subtotal_ngn', new.subtotal,
     'payment_status', new.payment_status,
     'payment_currency', new.payment_currency,
-    'payment_amount', new.payment_amount
+    'payment_amount', new.payment_amount,
+    'payment_provider', new.payment_provider,
+    'cancellation_status', new.cancellation_status,
+    'cancellation_requested_at', new.cancellation_requested_at,
+    'cancellation_reason', new.cancellation_reason,
+    'cancellation_refund_eligible', new.cancellation_refund_eligible
   );
   insert into public.notification_outbox (recipient, subject, payload)
   values (new.customer_email, v_subject, v_payload);
@@ -961,7 +973,7 @@ $$;
 
 drop trigger if exists enqueue_order_notifications_after_change on public.orders;
 create trigger enqueue_order_notifications_after_change
-after insert or update of status, tracking_number, payment_status on public.orders
+after insert or update of status, tracking_number, payment_status, cancellation_status on public.orders
 for each row execute function public.enqueue_order_notifications();
 
 create or replace function public.enqueue_consultation_notifications()
@@ -1011,6 +1023,66 @@ drop trigger if exists enqueue_consultation_notifications_after_payment on publi
 create trigger enqueue_consultation_notifications_after_payment
 after update of payment_status on public.consultation_requests
 for each row execute function public.enqueue_consultation_notifications();
+
+create or replace function public.enqueue_consultation_cancellation_notifications()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin_email text;
+  v_subject text;
+  v_payload jsonb;
+begin
+  if old.cancellation_status is not distinct from new.cancellation_status
+    and (new.payment_status <> 'refunded' or old.payment_status = 'refunded') then
+    return new;
+  end if;
+  if new.cancellation_status = 'none' and new.payment_status <> 'refunded' then
+    return new;
+  end if;
+
+  select value into v_admin_email
+  from public.notification_settings
+  where key = 'atelier_email';
+  v_subject := 'Consultation ' || left(new.id::text, 8) || ' update: ' ||
+    case
+      when new.payment_status = 'refunded' then 'refund recorded'
+      when new.cancellation_status = 'requested' then 'cancellation requested'
+      when new.cancellation_status = 'approved' then 'cancellation approved'
+      else 'cancellation declined'
+    end;
+  v_payload := jsonb_build_object(
+    'consultation_id', new.id,
+    'request_type', new.request_type,
+    'consultation_mode', new.consultation_mode,
+    'customer_name', new.customer_name,
+    'customer_email', new.customer_email,
+    'phone', new.phone,
+    'payment_status', new.payment_status,
+    'payment_provider', new.payment_provider,
+    'payment_currency', new.payment_currency,
+    'payment_amount', new.payment_amount,
+    'cancellation_status', new.cancellation_status,
+    'cancellation_requested_at', new.cancellation_requested_at,
+    'cancellation_reason', new.cancellation_reason,
+    'cancellation_refund_eligible', new.cancellation_refund_eligible
+  );
+  insert into public.notification_outbox (recipient, subject, payload)
+  values (new.customer_email, v_subject, v_payload);
+  if nullif(v_admin_email, '') is not null then
+    insert into public.notification_outbox (recipient, subject, payload)
+    values (v_admin_email, v_subject, v_payload);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists enqueue_consultation_cancellation_notifications_after_change on public.consultation_requests;
+create trigger enqueue_consultation_cancellation_notifications_after_change
+after update of cancellation_status, payment_status on public.consultation_requests
+for each row execute function public.enqueue_consultation_cancellation_notifications();
 
 alter table public.profiles enable row level security;
 alter table public.admin_users enable row level security;
@@ -1094,6 +1166,7 @@ revoke all on function public.record_order_status() from public, anon, authentic
 revoke all on function public.enforce_order_status_transition() from public, anon, authenticated;
 revoke all on function public.enqueue_order_notifications() from public, anon, authenticated;
 revoke all on function public.enqueue_consultation_notifications() from public, anon, authenticated;
+revoke all on function public.enqueue_consultation_cancellation_notifications() from public, anon, authenticated;
 revoke all on function public.sync_store_products(jsonb) from public, anon;
 revoke all on function public.create_order(jsonb, text, text, text) from public, anon;
 revoke all on function public.confirm_payment(text, text) from public, anon, authenticated;

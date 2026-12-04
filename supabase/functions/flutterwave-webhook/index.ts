@@ -35,14 +35,15 @@ Deno.serve(async (request: Request) => {
 
     const admin = createClient(supabaseUrl, serviceKey);
     const { data: attempt, error: attemptError } = await admin.from("payment_attempts")
-      .select("tx_ref, amount, currency")
+      .select("tx_ref, amount, currency, provider")
       .eq("tx_ref", transaction.tx_ref)
       .single();
     if (attemptError) throw attemptError;
 
     const amountMatches = Math.abs(Number(transaction.amount) - Number(attempt.amount)) < 0.01;
     if (
-      transaction.tx_ref !== attempt.tx_ref
+      attempt.provider !== "flutterwave"
+      || transaction.tx_ref !== attempt.tx_ref
       || transaction.currency !== attempt.currency
       || String(transaction.id) !== String(event.data.id)
       || !amountMatches

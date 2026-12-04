@@ -2591,6 +2591,7 @@
     var fulfillmentSelect = document.createElement("select");
     fulfillmentSelect.name = "fulfillmentStatus";
     fulfillmentSelect.innerHTML = '<option value="made_to_order">Made to order</option><option value="ready_to_ship">Ready to ship</option>';
+    fulfillmentSelect.value = activeKind === "accessory" ? "ready_to_ship" : "made_to_order";
     fulfillmentField.appendChild(fulfillmentSelect);
     var isNewField = document.createElement("label");
     isNewField.className = "product-new-field";
@@ -3027,7 +3028,7 @@
           return '<li>' + escapeHtml(orderStatusLabel(entry.status)) + ' · ' + escapeHtml(formatDate(entry.created_at)) + '</li>';
         }).join("");
         var actionMarkup = "";
-        var next = order.payment_status === "paid" ? {
+        var next = order.payment_status === "paid" && !["requested", "approved"].includes(order.cancellation_status) ? {
           payment_confirmed: ["received", "Accept paid order"],
           shipped: ["delivered", "Confirm customer received item"]
         }[order.status] : null;
