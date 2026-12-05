@@ -402,7 +402,9 @@ begin
     raise exception 'Products must be supplied as an array.';
   end if;
 
-  update public.store_products set is_active = false, updated_at = now();
+  update public.store_products
+  set is_active = false, updated_at = now()
+  where is_active = true;
 
   for v_item in select value from jsonb_array_elements(p_products)
   loop

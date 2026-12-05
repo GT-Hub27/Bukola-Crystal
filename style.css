@@ -774,6 +774,13 @@ h1 em,h2 em,p em{font-weight:500}
 .admin-order-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:20px}
 .admin-order-toolbar>div{flex:1}
 .admin-order-toolbar h2{margin:0}
+.admin-consultation-fee-form{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);align-items:end;gap:16px;margin:18px 0 0;padding:20px 0;border-top:1px solid var(--line)}
+.admin-consultation-fee-form>label{display:grid;gap:7px;color:var(--ink);font-size:11px;font-weight:600}
+.admin-consultation-fee-form input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:14px var(--sans)}
+.admin-consultation-fee-form input:focus{border-color:var(--plum);box-shadow:0 0 0 3px rgba(112,31,54,.1);outline:none}
+.admin-consultation-fee-actions{display:flex;align-items:center;gap:12px;min-width:0}
+.admin-consultation-fee-actions .admin-btn{min-height:44px}
+.admin-consultation-fee-actions .form-message{margin:0;overflow-wrap:anywhere}
 .admin-order-customer{display:grid;gap:5px;padding:15px 0;border-bottom:1px solid var(--line);font-size:11px}
 .admin-order-customer a{width:fit-content;color:var(--plum);text-decoration:none}
 .admin-order-customer p{margin:3px 0 0;color:var(--muted);white-space:pre-line}
@@ -793,6 +800,9 @@ h1 em,h2 em,p em{font-weight:500}
 @media(max-width:760px){
   .supabase-auth-grid{grid-template-columns:1fr}
   .supabase-auth-grid .paper-form{padding:22px}
+  .admin-consultation-fee-form{grid-template-columns:1fr}
+  .admin-consultation-fee-actions{align-items:flex-start;flex-direction:column}
+  .admin-consultation-fee-actions .admin-btn{width:100%}
   .account-cart-row{grid-template-columns:minmax(0,1fr) auto;gap:12px}
   .account-cart-row .cart-remove{grid-column:1/-1;width:fit-content}
   .checkout-form{padding:18px}
