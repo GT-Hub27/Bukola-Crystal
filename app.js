@@ -544,6 +544,18 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
     });
   }
+  function paymentErrorMessage(error) {
+    var fallback = error && error.message ? error.message : "The payment request failed.";
+    var context = error && error.context;
+    if (!context || typeof context.clone !== "function") return Promise.resolve(fallback);
+    return Promise.resolve().then(function () {
+      return context.clone().json();
+    }).then(function (body) {
+      return body && typeof body.error === "string" && body.error.trim() ? body.error : fallback;
+    }).catch(function () {
+      return fallback;
+    });
+  }
   function diamondOMarkup() {
     return '<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#a2475d"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f4efe6" stroke-width="1"/></svg></span>';
   }
@@ -1556,7 +1568,9 @@
       }
     }).catch(function (error) {
       if (checkoutWindow) checkoutWindow.close();
-      message.textContent = "We couldn’t start payment: " + error.message;
+      return paymentErrorMessage(error).then(function (detail) {
+        message.textContent = "We couldn’t start payment: " + detail;
+      });
     }).then(function () {
       submit.disabled = false;
     });
@@ -2346,7 +2360,9 @@
         }
       }).catch(function (error) {
         if (checkoutWindow) checkoutWindow.close();
-        message.textContent = "We couldn’t start payment: " + error.message;
+        return paymentErrorMessage(error).then(function (detail) {
+          message.textContent = "We couldn’t start payment: " + detail;
+        });
       }).then(function () {
         submit.disabled = false;
       });

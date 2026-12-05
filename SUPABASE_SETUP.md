@@ -43,6 +43,8 @@ Set these Edge Function secrets in the Supabase dashboard or with `supabase secr
 
 Supabase supplies its URL and service keys to Edge Functions at runtime. Keep all secret keys server-side; never add them to `config.js`.
 
+If checkout fails, check **Edge Functions → create-payment → Logs** in the Supabase dashboard. Confirm that `create-payment` is deployed and that the secret for the selected provider is set. After the latest storefront is published, the checkout message also shows the function's returned error.
+
 In Flutterwave, configure the webhook URL as `https://YOUR_PROJECT_REF.supabase.co/functions/v1/flutterwave-webhook`, subscribe to successful charge events, and use the webhook secret hash configured above. Test checkout and webhook delivery with Flutterwave test credentials before switching to live credentials.
 
 For Paystack, configure the webhook URL as `https://YOUR_PROJECT_REF.supabase.co/functions/v1/paystack-webhook` and subscribe to successful charge events. The webhook verifies the signature and checks the transaction with Paystack before confirming the order. Paystack checkout is currently restricted to NGN. Test with Paystack test credentials before using live credentials.
