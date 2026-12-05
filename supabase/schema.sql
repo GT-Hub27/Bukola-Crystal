@@ -402,7 +402,7 @@ for each row execute function public.create_profile_for_user();
 
 insert into public.profiles (id, full_name, phone)
 select
-  id,
+  id, 
   coalesce(raw_user_meta_data ->> 'full_name', ''),
   coalesce(raw_user_meta_data ->> 'phone', '')
 from auth.users
