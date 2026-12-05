@@ -12,8 +12,8 @@ window.CRYSTAL_CONFIG = {
     contentFile: "site-content.json"
   },
   supabase: {
-    url: "",
-    publishableKey: ""
+    url: "https://fpbmpxygsllkmumdedws.supabase.co",
+    publishableKey: "sb_publishable_k7MKjiFst596kZC5xmJXWA_b3n2DKEj"
   },
   consultationFeeNgn: 15000
 };
