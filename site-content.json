@@ -304,8 +304,8 @@
       "eyebrow": "BUKOLA CRYSTAL, IN A NUTSHELL",
       "title": "For the woman who was",
       "titleAccent": "never meant to blend in.",
-      "video": "",
-      "poster": "assets/img-2.jpg"
+      "video": "assets/admin-upload-mxaahu1f-0k39k4.mp4",
+      "poster": "assets/admin-upload-mxaahx7l-qsvv1z.jpg"
     },
     "wornSparkle": {
       "eyebrow": "WORN IN SPARKLE",
@@ -320,33 +320,33 @@
           "name": "The Atelier Muse",
           "detail": "A custom look for her moment",
           "image": "assets/admin-upload-mwx1va7o-xampu0.jpg",
-          "alt": "A custom Bukola Crystal occasion look",
           "images": [
             "assets/admin-upload-mwx1va7o-xampu0.jpg",
             "assets/admin-upload-mwx1vbwv-io21ga.jpg"
-          ]
+          ],
+          "alt": "A custom Bukola Crystal occasion look"
         },
         {
           "id": "celebration-muse",
           "name": "The Celebration Muse",
           "detail": "Made to move, made to remember",
           "image": "assets/admin-upload-mwxun5a6-mpaptk.jpg",
-          "alt": "A colourful made-to-measure Bukola Crystal look",
           "images": [
             "assets/admin-upload-mwxun5a6-mpaptk.jpg",
             "assets/admin-upload-mwxun71l-cq7xfb.jpg"
-          ]
+          ],
+          "alt": "A colourful made-to-measure Bukola Crystal look"
         },
         {
           "id": "evening-muse",
           "name": "The Evening Muse",
           "detail": "A little sparkle, all her own",
           "image": "assets/admin-upload-mwxs3seu-l1htqf.jpg",
-          "alt": "An evening look from Bukola Crystal Atelier",
           "images": [
             "assets/admin-upload-mwxs3seu-l1htqf.jpg",
             "assets/admin-upload-mwxs3uye-3zgtsc.jpg"
-          ]
+          ],
+          "alt": "An evening look from Bukola Crystal Atelier"
         }
       ]
     }
