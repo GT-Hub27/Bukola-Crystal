@@ -18,6 +18,8 @@ The storefront's local preview works without Supabase. Online accounts, shared c
 
 6. Publish the site. The studio dashboard syncs priced products to Supabase before customers can order them. Product prices entered in another supported currency are converted to NGN using the latest available CBN rates.
 
+Admins can view online customer accounts in the **Registered customers** section of the studio dashboard's **Orders** tab after signing in with the Supabase admin account. The list is returned by an admin-only database function; no Supabase dashboard access or service-role key is needed.
+
 ## Configure checkout
 
 The Edge Functions use Deno and the Supabase CLI. From the repository directory:

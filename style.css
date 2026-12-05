@@ -774,6 +774,7 @@ h1 em,h2 em,p em{font-weight:500}
 .admin-order-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:20px}
 .admin-order-toolbar>div{flex:1}
 .admin-order-toolbar h2{margin:0}
+.admin-online-customers{margin-top:38px;padding-top:24px;border-top:1px solid var(--line)}
 .admin-consultation-fee-form{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);align-items:end;gap:16px;margin:18px 0 0;padding:20px 0;border-top:1px solid var(--line)}
 .admin-consultation-fee-form>label{display:grid;gap:7px;color:var(--ink);font-size:11px;font-weight:600}
 .admin-consultation-fee-form input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:14px var(--sans)}

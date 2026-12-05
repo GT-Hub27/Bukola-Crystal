@@ -2980,6 +2980,12 @@
       return "<tr><td><b>" + escapeHtml(customer.name) + "</b></td><td>" + escapeHtml(customer.email || "—") + "</td><td>" + escapeHtml(customer.phone || "—") + "</td><td>" + escapeHtml(formatDate(customer.createdAt)) + "</td><td>" + (customer.emailOptInAt ? "Yes" : "No") + "</td><td>" + escapeHtml(customer.source || "Website") + "</td></tr>";
     }).join("") + "</tbody></table></div>";
   }
+  function onlineCustomerTable(customers) {
+    if (!customers.length) return '<p class="empty-state">No online customer accounts have registered yet.</p>';
+    return '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Registered</th></tr></thead><tbody>' + customers.map(function (customer) {
+      return "<tr><td><b>" + escapeHtml(customer.full_name || "Customer") + "</b></td><td>" + escapeHtml(customer.email || "—") + "</td><td>" + escapeHtml(customer.phone || "—") + "</td><td>" + escapeHtml(formatDate(customer.registered_at)) + "</td></tr>";
+    }).join("") + '</tbody></table></div>';
+  }
   function renderAdminOrders() {
     var host = $("#admin-orders");
     if (!host) return;
@@ -3024,7 +3030,8 @@
       return Promise.all([
         supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, customer_email, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, quantity, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false }),
         supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, customer_name, customer_email, phone, preferred_date, preferred_time, details, fee_ngn, payment_provider, payment_currency, payment_amount, payment_status, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false }),
-        supabaseClient.from("site_settings").select("value").eq("key", "consultation_fee_ngn").single()
+        supabaseClient.from("site_settings").select("value").eq("key", "consultation_fee_ngn").single(),
+        supabaseClient.rpc("admin_list_customers")
       ]);
     }).then(function (results) {
       if (results[0].error) throw results[0].error;
@@ -3032,6 +3039,10 @@
       if (results[2].error) throw results[2].error;
       var orders = results[0].data || [];
       var consultations = results[1].data || [];
+      var customers = results[3].data || [];
+      var customersMarkup = results[3].error
+        ? '<section class="admin-online-customers"><div class="section-heading"><div><p class="eyebrow">ONLINE CUSTOMER ACCOUNTS</p><h2>Registered customers</h2></div></div><p class="account-error" role="alert">Couldn’t load online customer accounts: ' + escapeHtml(results[3].error.message) + '</p></section>'
+        : '<section class="admin-online-customers"><div class="section-heading"><div><p class="eyebrow">ONLINE CUSTOMER ACCOUNTS</p><h2>Registered customers · ' + customers.length + '</h2></div></div><p class="catalog-help">Online sign-ups from Supabase. Browser-only preview accounts are not included.</p>' + onlineCustomerTable(customers) + '</section>';
       var configuredConsultationFee = Number(results[2].data && results[2].data.value);
       if (!Number.isFinite(configuredConsultationFee) || configuredConsultationFee <= 0) {
         throw new Error("The consultation fee setting is invalid.");
@@ -3085,7 +3096,7 @@
           : consultation.payment_status === "refunded" ? "Refund recorded" : "Payment pending";
         return '<article class="admin-order-card"><div class="admin-order-heading"><div><p class="eyebrow">' + escapeHtml(consultation.request_type.replace(/_/g, " ")) + ' · ' + escapeHtml(consultation.status.replace(/_/g, " ")) + '</p><h3>' + escapeHtml(consultation.customer_name) + '</h3></div><time>' + escapeHtml(formatDate(consultation.created_at)) + '</time></div><div class="admin-order-customer"><a href="mailto:' + escapeHtml(consultation.customer_email) + '">' + escapeHtml(consultation.customer_email) + '</a><a href="tel:' + escapeHtml(consultation.phone) + '">' + escapeHtml(consultation.phone) + '</a><p>' + mode + ' · ' + appointment + '</p><p>Consultation fee: ' + escapeHtml(payment) + '</p>' + detailMarkup + '</div>' + adminCancellationMarkup("consultation", consultation) + '</article>';
       }).join("");
-      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div><form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + (orders.length ? '<div class="admin-order-list">' + cards + '</div>' : '<p class="empty-state">No customer orders have been placed yet.</p>') + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + '</div>';
+      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div><form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + (orders.length ? '<div class="admin-order-list">' + cards + '</div>' : '<p class="empty-state">No customer orders have been placed yet.</p>') + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + customersMarkup + '</div>';
       $("#admin-order-refresh", host).addEventListener("click", renderAdminOrders);
       $("#admin-consultation-fee-form", host).addEventListener("submit", function (event) {
         event.preventDefault();

@@ -272,6 +272,45 @@ as $$
   );
 $$;
 
+create or replace function public.admin_list_customers()
+returns table (
+  user_id uuid,
+  email text,
+  full_name text,
+  phone text,
+  registered_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public, auth, pg_temp
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Administrator access is required.';
+  end if;
+
+  return query
+  select
+    u.id,
+    u.email::text,
+    coalesce(
+      nullif(p.full_name, ''),
+      nullif(u.raw_user_meta_data ->> 'full_name', ''),
+      nullif(u.raw_user_meta_data ->> 'name', ''),
+      'Customer'
+    )::text,
+    coalesce(p.phone, '')::text,
+    u.created_at
+  from auth.users as u
+  left join public.profiles as p on p.id = u.id
+  where not exists (
+    select 1 from public.admin_users as a where a.user_id = u.id
+  )
+  order by u.created_at desc;
+end;
+$$;
+
 create or replace function public.admin_set_consultation_fee(p_fee_ngn numeric)
 returns void
 language plpgsql
@@ -1169,6 +1208,7 @@ revoke all on function public.enforce_order_status_transition() from public, ano
 revoke all on function public.enqueue_order_notifications() from public, anon, authenticated;
 revoke all on function public.enqueue_consultation_notifications() from public, anon, authenticated;
 revoke all on function public.enqueue_consultation_cancellation_notifications() from public, anon, authenticated;
+revoke all on function public.admin_list_customers() from public, anon;
 revoke all on function public.sync_store_products(jsonb) from public, anon;
 revoke all on function public.create_order(jsonb, text, text, text) from public, anon;
 revoke all on function public.confirm_payment(text, text) from public, anon, authenticated;
@@ -1189,6 +1229,7 @@ grant select on public.orders, public.order_items, public.order_status_history t
 grant select on public.consultation_requests, public.payment_attempts to authenticated;
 grant select on public.site_settings to anon, authenticated, service_role;
 grant execute on function public.is_admin() to anon, authenticated;
+grant execute on function public.admin_list_customers() to authenticated;
 grant execute on function public.sync_store_products(jsonb) to authenticated;
 grant execute on function public.create_order(jsonb, text, text, text) to authenticated;
 grant execute on function public.confirm_payment(text, text) to service_role;
