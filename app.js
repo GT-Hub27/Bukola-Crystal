@@ -430,11 +430,26 @@
     var root = $("#admin-root");
     if (!root) return;
     var activeTab = $(".admin-tab.active", root);
+    var ordersTab = $('.admin-tab[data-tab="orders"]', root);
+    if (!connected && supabaseIsConfigured() && ordersTab) {
+      activeTab = ordersTab;
+      $$(".admin-tab", root).forEach(function (tab) {
+        tab.classList.toggle("active", tab === ordersTab);
+        var visible = tab === ordersTab;
+        tab.hidden = !visible;
+        tab.style.display = visible ? "" : "none";
+      });
+    } else {
+      $$(".admin-tab", root).forEach(function (tab) {
+        tab.hidden = false;
+        tab.style.display = "";
+      });
+    }
     var ordersSelected = activeTab && activeTab.dataset.tab === "orders";
     Array.prototype.slice.call(root.children).forEach(function (element) {
       if (element.classList.contains("admin-section")) {
         var visible = (connected && activeTab && element.id === "admin-" + activeTab.dataset.tab)
-          || (ordersSelected && element.id === "admin-orders");
+          || (!connected && ordersSelected && element.id === "admin-orders");
         element.hidden = !visible;
         element.style.display = visible ? "" : "none";
       } else if (element.classList.contains("admin-tabs")) {
@@ -2455,6 +2470,7 @@
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="orders">Orders</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-orders" hidden></section>');
     setAdminAccess(false);
+    if (supabaseIsConfigured()) renderAdminOrders();
     refreshAdmin();
     renderCaptionEditor();
     renderStoryEditor();
@@ -2462,6 +2478,7 @@
     renderCatalogEditor();
     $$(".admin-tab", root).forEach(function (tab) {
       tab.addEventListener("click", function () {
+        if (!githubToken && tab.dataset.tab !== "orders") return;
         $$(".admin-tab", root).forEach(function (button) { button.classList.toggle("active", button === tab); });
         $$(".admin-section", root).forEach(function (section) {
           var visible = section.id === "admin-" + tab.dataset.tab;
@@ -2975,7 +2992,7 @@
       return;
     }
     if (!supabaseUser) {
-      host.innerHTML = '<div class="admin-panel"><p class="eyebrow">ONLINE ORDER MANAGEMENT</p><h2>Sign in as the studio admin</h2><p class="catalog-help">Use the Supabase account that has been granted admin access. This is separate from the GitHub publishing token.</p><form class="product-form" id="admin-supabase-login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><div class="product-form-actions"><button class="button" type="submit">Sign in <span>↗</span></button><span class="form-message" aria-live="polite"></span></div></form></div>';
+      host.innerHTML = '<div class="admin-panel"><p class="eyebrow">ONLINE ORDER MANAGEMENT</p><h2>Sign in as the studio admin</h2><p class="catalog-help">Use the Supabase account that has been granted admin access. This is separate from the GitHub publishing token.</p><form class="admin-supabase-login" id="admin-supabase-login"><div class="admin-supabase-login-fields"><label>Email<input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label></div><div class="admin-supabase-login-actions"><button class="button" type="submit">Sign in <span aria-hidden="true">↗</span></button><span class="form-message" role="status" aria-live="polite"></span></div></form></div>';
       var loginForm = $("#admin-supabase-login", host);
       loginForm.addEventListener("submit", function (event) {
         event.preventDefault();
