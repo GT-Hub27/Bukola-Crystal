@@ -375,10 +375,23 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if tg_op = 'INSERT' or new.status is distinct from old.status then
+  if tg_op = 'INSERT' then
+    insert into public.order_status_history (order_id, status, changed_by)
+    values (new.id, new.status, auth.uid());
+  elsif new.status is distinct from old.status then
     insert into public.order_status_history (order_id, status, changed_by)
     values (new.id, new.status, auth.uid());
   end if;
+  return new;
+end;
+$$;
+
+create or replace function public.touch_order_updated_at()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
   new.updated_at = now();
   return new;
 end;
@@ -386,8 +399,13 @@ $$;
 
 drop trigger if exists record_order_status_change on public.orders;
 create trigger record_order_status_change
-before insert or update of status on public.orders
+after insert or update of status on public.orders
 for each row execute function public.record_order_status();
+
+drop trigger if exists touch_order_updated_at on public.orders;
+create trigger touch_order_updated_at
+before update on public.orders
+for each row execute function public.touch_order_updated_at();
 
 create or replace function public.enforce_order_status_transition()
 returns trigger
@@ -1204,6 +1222,7 @@ revoke all on public.notification_settings from public, anon, authenticated;
 revoke all on public.site_settings from public, anon, authenticated;
 revoke all on function public.create_profile_for_user() from public, anon, authenticated;
 revoke all on function public.record_order_status() from public, anon, authenticated;
+revoke all on function public.touch_order_updated_at() from public, anon, authenticated;
 revoke all on function public.enforce_order_status_transition() from public, anon, authenticated;
 revoke all on function public.enqueue_order_notifications() from public, anon, authenticated;
 revoke all on function public.enqueue_consultation_notifications() from public, anon, authenticated;
