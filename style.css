@@ -482,6 +482,8 @@ h1 em,h2 em,p em{font-weight:500}
 .admin-supabase-login-actions{display:flex;align-items:center;gap:15px;margin-top:18px}
 .admin-supabase-login-actions .button{min-width:150px;min-height:46px}
 .admin-supabase-login-actions .form-message{margin:0;overflow-wrap:anywhere}
+.auth-turnstile{min-height:65px;margin:12px 0 15px;color:var(--muted);font-size:11px}
+.auth-turnstile[hidden]{display:none}
 .github-publisher .product-form>label{display:block;max-width:640px;margin:0 0 14px;color:var(--ink);font-size:10px;font-weight:600}
 .github-publisher .product-form input[name="token"]{display:block;width:100%;max-width:640px;min-height:44px;margin-top:6px;padding:10px 12px;border:1px solid var(--line);background:var(--white);color:var(--ink);font:12px var(--sans)}
 .github-publisher .product-form input[name="token"]:focus{border-color:var(--plum);box-shadow:0 0 0 2px rgba(112,31,54,.12);outline:none}
@@ -709,7 +711,10 @@ h1 em,h2 em,p em{font-weight:500}
   .intro-poster{animation:none}
 }
 .account-cart-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:18px;padding:17px 0;border-bottom:1px solid var(--line)}
-.account-cart-product{display:grid;gap:5px}
+.account-cart-product{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:12px}
+.account-cart-image,.order-item-image{display:block;width:58px;height:68px;object-fit:cover;background:var(--paper)}
+.account-cart-image-empty,.order-item-image-empty{border:1px solid var(--line)}
+.account-cart-product-details{display:grid;gap:5px;min-width:0}
 .account-cart-product b,.account-order-customer>b{font:500 17px var(--serif)}
 .account-cart-product span,.checkout-note{font-size:10px;color:var(--muted)}
 .cart-quantity-control{display:flex;align-items:center;gap:11px;font-size:11px}
@@ -723,6 +728,8 @@ h1 em,h2 em,p em{font-weight:500}
 .checkout-form input,.checkout-form textarea{width:100%;padding:10px;border:1px solid var(--line);background:var(--white);color:var(--ink);font:12px var(--sans)}
 .checkout-form textarea{resize:vertical}
 .checkout-form .form-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.checkout-address-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.checkout-address-grid label{display:grid;gap:6px;color:var(--ink);font-size:10px;font-weight:600}
 .checkout-note{margin:0;line-height:1.6}
 .payment-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:0;padding:14px;border:1px solid var(--line)}
 .payment-methods legend{padding:0 6px;color:var(--ink);font:500 16px var(--serif)}
@@ -763,6 +770,9 @@ h1 em,h2 em,p em{font-weight:500}
 .account-order-heading time,.admin-order-heading time{font-size:10px;color:var(--muted)}
 .account-order-items{display:grid;gap:9px;margin:0;padding:15px 0;list-style:none}
 .account-order-items li,.account-order-total{display:flex;justify-content:space-between;gap:16px;font-size:11px}
+.order-item-product{display:flex;align-items:center;gap:11px;min-width:0}
+.order-item-product>span{display:block}
+.order-item-image{width:46px;height:54px;flex:none}
 .account-order-items li b,.account-order-total b{font-weight:600}
 .account-order-total{padding-top:13px;border-top:1px solid var(--line)}
 .order-status-history{margin-top:15px;border-top:1px solid var(--line);padding-top:12px}
@@ -779,6 +789,14 @@ h1 em,h2 em,p em{font-weight:500}
 .admin-consultation-fee-form>label{display:grid;gap:7px;color:var(--ink);font-size:11px;font-weight:600}
 .admin-consultation-fee-form input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:14px var(--sans)}
 .admin-consultation-fee-form input:focus{border-color:var(--plum);box-shadow:0 0 0 3px rgba(112,31,54,.1);outline:none}
+.admin-exchange-rate-form{display:grid;gap:13px;margin:18px 0 0;padding:20px 0;border-top:1px solid var(--line)}
+.admin-exchange-rate-form h3{margin:0;font:500 22px var(--serif)}
+.admin-exchange-rate-form>p{margin:0;color:var(--muted);font-size:10px;line-height:1.6}
+.exchange-rate-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.exchange-rate-inputs label{display:grid;gap:7px;color:var(--ink);font-size:10px;font-weight:600}
+.exchange-rate-inputs input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:14px var(--sans)}
+.exchange-rate-inputs input:focus{border-color:var(--plum);box-shadow:0 0 0 3px rgba(112,31,54,.1);outline:none}
+.password-recovery-form{max-width:520px;margin:20px auto}
 .admin-consultation-fee-actions{display:flex;align-items:center;gap:12px;min-width:0}
 .admin-consultation-fee-actions .admin-btn{min-height:44px}
 .admin-consultation-fee-actions .form-message{margin:0;overflow-wrap:anywhere}
@@ -808,6 +826,7 @@ h1 em,h2 em,p em{font-weight:500}
   .account-cart-row .cart-remove{grid-column:1/-1;width:fit-content}
   .checkout-form{padding:18px}
   .checkout-form .form-pair{grid-template-columns:1fr}
+  .checkout-address-grid,.exchange-rate-inputs{grid-template-columns:1fr}
   .payment-methods{grid-template-columns:1fr}
   .profile-form{padding:17px}
   .profile-contact-grid,.profile-address-grid{grid-template-columns:1fr}
@@ -875,12 +894,12 @@ body[data-page="home"] #site-header{margin-bottom:-76px}
 .hero-actions .text-link span{display:inline-block;transition:transform .22s}
 .hero-actions .text-link:hover,.hero-actions .text-link:focus-visible{color:#fff;border-bottom-color:#fff;text-shadow:0 1px 12px rgba(0,0,0,.75)}
 .hero-actions .text-link:hover span,.hero-actions .text-link:focus-visible span{transform:translateX(3px)}
-.currency-widget{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:40}
+.currency-widget{position:fixed;left:20px;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:40}
 .currency-toggle{display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid rgba(112,31,54,.22);border-radius:50%;background:var(--white);color:var(--plum);box-shadow:0 6px 22px rgba(58,13,26,.17),inset 0 1px 0 rgba(255,255,255,.9);cursor:pointer;transition:transform .2s,box-shadow .2s,background-color .2s}
 .currency-toggle:hover,.currency-toggle[aria-expanded="true"]{transform:translateY(-2px);background:var(--paper);box-shadow:0 9px 27px rgba(58,13,26,.23)}
 .currency-toggle:focus-visible,.currency-option:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .currency-toggle-code{font:700 10px/1 var(--sans);letter-spacing:.035em}
-.currency-menu{position:absolute;right:0;bottom:calc(100% + 11px);width:190px;padding:12px;border:1px solid rgba(112,31,54,.14);border-radius:16px;background:var(--white);box-shadow:0 14px 40px rgba(36,16,22,.2);animation:currency-menu-in .16s ease-out}
+.currency-menu{position:absolute;left:0;bottom:calc(100% + 11px);width:190px;padding:12px;border:1px solid rgba(112,31,54,.14);border-radius:16px;background:var(--white);box-shadow:0 14px 40px rgba(36,16,22,.2);animation:currency-menu-in .16s ease-out}
 .currency-menu[hidden]{display:none}
 .currency-menu-title{margin:0 0 7px;padding:0 8px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
 .currency-option{display:grid;grid-template-columns:38px 1fr 14px;align-items:center;gap:7px;width:100%;padding:9px 8px;border:0;border-radius:9px;background:transparent;color:var(--ink);text-align:left;cursor:pointer;transition:background-color .16s,color .16s}
@@ -892,5 +911,5 @@ body[data-page="home"] #site-header{margin-bottom:-76px}
 .currency-option[aria-pressed="false"] .currency-option-check{visibility:hidden}
 .currency-menu-note{margin:7px 8px 0;padding-top:8px;border-top:1px solid var(--line);color:var(--muted);font-size:10px;line-height:1.45}
 @keyframes currency-menu-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
-@media(max-width:760px){.currency-widget{right:15px;bottom:calc(16px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:760px){.currency-widget{left:15px;bottom:calc(16px + env(safe-area-inset-bottom,0px))}}
 @media(prefers-reduced-motion:reduce){.currency-menu{animation:none}.currency-toggle,.currency-option{transition:none}}

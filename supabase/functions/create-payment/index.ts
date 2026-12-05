@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { fetchCbnRates } from "../_shared/currency.ts";
+import { fetchManualExchangeRates } from "../_shared/currency.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -65,10 +65,15 @@ Deno.serve(async (request: Request) => {
       return response({ error: "Paystack checkout is currently available in NGN only." }, 400);
     }
 
-    const rates = await fetchCbnRates();
-    const ngnPerCurrency = rates.rates[currency];
-    if (!Number.isFinite(ngnPerCurrency) || ngnPerCurrency <= 0) {
-      return response({ error: `The CBN rate for ${currency} is unavailable. Try again later or select NGN.` }, 503);
+    let ngnPerCurrency = 1;
+    let rateDate: string | null = null;
+    if (currency !== "NGN") {
+      const rates = await fetchManualExchangeRates(supabaseUrl, serviceKey);
+      ngnPerCurrency = rates.rates[currency];
+      rateDate = rates.rateDate;
+      if (!Number.isFinite(ngnPerCurrency) || ngnPerCurrency <= 0) {
+        return response({ error: `The studio has not entered today's ${currency} rate. Select NGN or try again later.` }, 503);
+      }
     }
 
     const admin = createClient(supabaseUrl, serviceKey);
@@ -235,7 +240,7 @@ Deno.serve(async (request: Request) => {
       tx_ref: txRef,
       amount,
       currency,
-      rate_date: rates.rateDate,
+      rate_date: rateDate,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not start payment.";

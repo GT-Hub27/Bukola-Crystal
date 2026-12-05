@@ -1,55 +1,75 @@
-const CBN_RATES_URL = "https://www.cbn.gov.ng/api/GetAllExchangeRates";
-
-const CBN_CURRENCIES: Record<string, string> = {
-  "US DOLLAR": "USD",
-  EURO: "EUR",
-  "POUNDS STERLING": "GBP",
-};
-
 export type ExchangeRates = {
   base: "NGN";
   rates: Record<string, number>;
-  rateDate: string;
+  rateDate: string | null;
+  missing: string[];
 };
 
-export async function fetchCbnRates(): Promise<ExchangeRates> {
-  const response = await fetch(CBN_RATES_URL, {
-    headers: { Accept: "application/json" },
+const RATE_KEYS: Record<string, string> = {
+  USD: "exchange_rate_usd",
+  EUR: "exchange_rate_eur",
+  GBP: "exchange_rate_gbp",
+};
+
+function lagosDate(value: string | Date): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export async function fetchManualExchangeRates(
+  supabaseUrl: string,
+  serviceKey: string,
+): Promise<ExchangeRates> {
+  const settingsUrl = new URL("/rest/v1/site_settings", supabaseUrl);
+  settingsUrl.searchParams.set("select", "key,value,updated_at");
+  settingsUrl.searchParams.set("key", "in.(" + Object.values(RATE_KEYS).join(",") + ")");
+
+  const response = await fetch(settingsUrl, {
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      Accept: "application/json",
+    },
   });
   if (!response.ok) {
-    throw new Error(`CBN rate request failed (${response.status}).`);
+    throw new Error(`Could not load studio exchange rates (${response.status}).`);
   }
 
   const rows: unknown = await response.json();
   if (!Array.isArray(rows)) {
-    throw new Error("CBN returned an invalid exchange-rate response.");
+    throw new Error("The studio exchange-rate response is invalid.");
   }
 
-  const latest = new Map<string, { date: string; rate: number }>();
-  for (const row of rows) {
-    if (!row || typeof row !== "object") continue;
-    const record = row as Record<string, unknown>;
-    const code = CBN_CURRENCIES[String(record.currency || "").toUpperCase()];
-    const rate = Number(record.centralrate);
-    const date = String(record.ratedate || "");
-    if (!code || !date || !Number.isFinite(rate) || rate <= 0) continue;
-    const previous = latest.get(code);
-    if (!previous || date > previous.date) latest.set(code, { date, rate });
+  const today = lagosDate(new Date());
+  const rates: Record<string, number> = { NGN: 1 };
+  const missing: string[] = [];
+  for (const [currency, key] of Object.entries(RATE_KEYS)) {
+    const row = rows.find((entry) => entry && typeof entry === "object" && (entry as Record<string, unknown>).key === key) as Record<string, unknown> | undefined;
+    const rate = Number(row?.value);
+    if (
+      !row
+      || !Number.isFinite(rate)
+      || rate <= 0
+      || lagosDate(String(row.updated_at || "")) !== today
+    ) {
+      missing.push(currency);
+      continue;
+    }
+    rates[currency] = rate;
   }
 
-  if (latest.size !== 3) {
-    throw new Error("CBN has not published rates for all requested currencies.");
-  }
-
-  const dates = Array.from(latest.values()).map((entry) => entry.date);
   return {
     base: "NGN",
-    rates: {
-      NGN: 1,
-      USD: latest.get("USD")!.rate,
-      EUR: latest.get("EUR")!.rate,
-      GBP: latest.get("GBP")!.rate,
-    },
-    rateDate: dates.sort().at(-1)!,
+    rates,
+    rateDate: missing.length === 0 ? today : null,
+    missing,
   };
 }

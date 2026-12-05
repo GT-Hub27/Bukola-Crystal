@@ -13,7 +13,8 @@ window.CRYSTAL_CONFIG = {
   },
   supabase: {
     url: "https://fpbmpxygsllkmumdedws.supabase.co",
-    publishableKey: "sb_publishable_k7MKjiFst596kZC5xmJXWA_b3n2DKEj"
+    publishableKey: "sb_publishable_k7MKjiFst596kZC5xmJXWA_b3n2DKEj",
+    turnstileSiteKey: ""
   },
   consultationFeeNgn: 15000
 };

@@ -1,4 +1,4 @@
-import { fetchCbnRates } from "../_shared/currency.ts";
+import { fetchManualExchangeRates } from "../_shared/currency.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -18,12 +18,17 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
-    const rates = await fetchCbnRates();
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !serviceKey) {
+      throw new Error("Exchange-rate service configuration is incomplete.");
+    }
+    const rates = await fetchManualExchangeRates(supabaseUrl, serviceKey);
     return Response.json(rates, {
-      headers: { ...corsHeaders, "Cache-Control": "public, max-age=3600" },
+      headers: { ...corsHeaders, "Cache-Control": "no-store" },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not load CBN exchange rates.";
+    const message = error instanceof Error ? error.message : "Could not load studio exchange rates.";
     console.error("Exchange rate request failed:", message);
     return Response.json({ error: message }, { status: 502, headers: corsHeaders });
   }

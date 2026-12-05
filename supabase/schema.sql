@@ -3,6 +3,7 @@ create table if not exists public.profiles (
   full_name text not null default '',
   phone text not null default '',
   street_address text not null default '',
+  landmark text not null default '',
   city text not null default '',
   region text not null default '',
   postal_code text not null default '',
@@ -13,6 +14,7 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 alter table public.profiles add column if not exists street_address text not null default '';
+alter table public.profiles add column if not exists landmark text not null default '';
 alter table public.profiles add column if not exists city text not null default '';
 alter table public.profiles add column if not exists region text not null default '';
 alter table public.profiles add column if not exists postal_code text not null default '';
@@ -331,6 +333,44 @@ begin
   on conflict (key) do update
   set value = excluded.value,
       updated_at = excluded.updated_at;
+end;
+$$;
+
+create or replace function public.admin_set_exchange_rates(p_rates jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_currency text;
+  v_rate numeric;
+begin
+  if not public.is_admin() then
+    raise exception 'Administrator access is required.';
+  end if;
+  if coalesce(jsonb_typeof(p_rates), '') <> 'object'
+    or not (p_rates ? 'USD')
+    or not (p_rates ? 'EUR')
+    or not (p_rates ? 'GBP') then
+    raise exception 'Enter rates for USD, EUR, and GBP.';
+  end if;
+
+  foreach v_currency in array array['USD', 'EUR', 'GBP'] loop
+    if jsonb_typeof(p_rates -> v_currency) <> 'number' then
+      raise exception 'Enter a numeric NGN rate for each currency.';
+    end if;
+    v_rate := (p_rates ->> v_currency)::numeric;
+    if v_rate <= 0 or v_rate > 10000000 then
+      raise exception 'Each currency rate must be greater than zero and within the supported range.';
+    end if;
+
+    insert into public.site_settings (key, value, updated_at)
+    values ('exchange_rate_' || lower(v_currency), v_rate::text, now())
+    on conflict (key) do update
+    set value = excluded.value,
+        updated_at = excluded.updated_at;
+  end loop;
 end;
 $$;
 
@@ -1214,7 +1254,10 @@ for select to authenticated using (user_id = auth.uid());
 
 drop policy if exists "Anyone can view the consultation fee" on public.site_settings;
 create policy "Anyone can view the consultation fee" on public.site_settings
-for select to anon, authenticated using (key = 'consultation_fee_ngn');
+for select to anon, authenticated using (
+  key = 'consultation_fee_ngn'
+  or key in ('exchange_rate_usd', 'exchange_rate_eur', 'exchange_rate_gbp')
+);
 
 revoke all on public.admin_users from anon, authenticated;
 revoke all on public.notification_outbox from public, anon, authenticated;
@@ -1232,6 +1275,7 @@ revoke all on function public.sync_store_products(jsonb) from public, anon;
 revoke all on function public.create_order(jsonb, text, text, text) from public, anon;
 revoke all on function public.confirm_payment(text, text) from public, anon, authenticated;
 revoke all on function public.admin_set_consultation_fee(numeric) from public, anon, authenticated;
+revoke all on function public.admin_set_exchange_rates(jsonb) from public, anon, authenticated;
 revoke all on function public.admin_set_order_status(uuid, text) from public, anon;
 revoke all on function public.admin_set_order_shipping(uuid, text, text, text) from public, anon;
 revoke all on function public.request_order_cancellation(uuid, text) from public, anon;
@@ -1253,6 +1297,7 @@ grant execute on function public.sync_store_products(jsonb) to authenticated;
 grant execute on function public.create_order(jsonb, text, text, text) to authenticated;
 grant execute on function public.confirm_payment(text, text) to service_role;
 grant execute on function public.admin_set_consultation_fee(numeric) to authenticated;
+grant execute on function public.admin_set_exchange_rates(jsonb) to authenticated;
 grant execute on function public.admin_set_order_status(uuid, text) to authenticated;
 grant execute on function public.admin_set_order_shipping(uuid, text, text, text) to authenticated;
 grant execute on function public.request_order_cancellation(uuid, text) to authenticated;

@@ -16,9 +16,19 @@ The storefront's local preview works without Supabase. Online accounts, shared c
    on conflict (user_id) do nothing;
    ```
 
-6. Publish the site. The studio dashboard syncs priced products to Supabase before customers can order them. Product prices entered in another supported currency are converted to NGN using the latest available CBN rates.
+6. Publish the site. The studio dashboard syncs priced products to Supabase before customers can order them. Product prices entered in another supported currency are converted to NGN using the studio's exchange rates.
 
 Admins can view online customer accounts in the **Registered customers** section of the studio dashboard's **Orders** tab after signing in with the Supabase admin account. The list is returned by an admin-only database function; no Supabase dashboard access or service-role key is needed.
+
+## Protect account forms with CAPTCHA
+
+The online customer sign-up and sign-in forms, plus the studio admin sign-in, support Cloudflare Turnstile.
+
+1. Create a Turnstile widget in Cloudflare and allow the published hostname `bukola-crystal.netlify.app` (and any custom domain used for the site).
+2. Copy the widget's **Site Key** into `config.js` as `supabase.turnstileSiteKey`. The site key is public; publish the updated site after adding it.
+3. In Supabase, open **Authentication → Bot and Abuse Protection**, enable CAPTCHA protection, choose **Turnstile**, and enter the widget's **Secret Key**. Keep the secret in Supabase; never put it in `config.js`.
+
+Test on the published HTTPS site, or serve the project locally over HTTP and add that hostname to the Turnstile widget. A `file://` page is not a valid Turnstile hostname.
 
 ## Configure checkout
 
@@ -53,13 +63,15 @@ Wise is shown as unavailable until the atelier has Wise Platform access and its 
 
 Confirm with Flutterwave that your account can accept EUR, USD, and GBP. If Flutterwave declines a selected currency, checkout reports the error and the customer can choose NGN instead.
 
-The currency selector uses the CBN rate endpoint through the `exchange-rates` Edge Function. If the CBN rate feed or Supabase function is unavailable, the storefront falls back to NGN and disables other currencies until rates load.
+The studio admin sets daily exchange rates from **Orders → Daily exchange rates**. Enter the number of NGN equal to one USD, EUR, and GBP; all three rates must be saved together. Rates expire at midnight Lagos time. Until today's rates are saved, the storefront keeps NGN available and disables foreign currencies. Customers should reload the site after rates are updated.
+
+The admin rate editor uses the `admin_set_exchange_rates` database function added by `supabase/schema.sql`. Run the updated schema in the Supabase SQL Editor before using the editor. The `exchange-rates` Edge Function reads today's rates, and `create-payment` refuses foreign-currency checkout if that currency's rate is missing or stale.
 
 ## Notifications and account behavior
 
 Paid consultations, payment confirmations, cancellation requests/resolutions, refunds, and order/tracking updates are queued in `notification_outbox` for the customer and the configured atelier email (currently `geeteee420@gmail.com`). **Email delivery is not active yet:** an email provider and sender function have not been selected or configured. Until that is done, requests and statuses are visible in the customer's online account and in the studio's online order dashboard; queued email messages remain pending.
 
-Customers must sign in to a confirmed online account before requesting a paid consultation or placing an order. Their online profile stores contact details, a saved delivery address, and optional measurements; checkout pre-fills the saved name, phone, and address. They can choose an in-person meeting at the Lagos atelier or a video consultation. The consultation fee defaults to NGN 15,000 and can be changed by an admin in the online order dashboard. The current fee is converted to the selected supported currency at checkout. Custom-design reference photos are not uploaded with the request; customers can email them to the atelier after payment.
+Customers must sign in to a confirmed online account before requesting a paid consultation or placing an order. They can use **Forgot password?** on the online sign-in form to request a reset email; configure the account page as an allowed redirect URL in Supabase Authentication. Their online profile stores contact details, a saved delivery address (street, landmark, city, state/region, postcode, and country), and optional measurements. Checkout pre-fills these address fields, and order history keeps the submitted address together. Product images appear in the bag and order history. Customers can choose an in-person meeting at the Lagos atelier or a video consultation. The consultation fee defaults to NGN 15,000 and can be changed by an admin in the online order dashboard. The current fee is converted to the selected supported currency at checkout. Custom-design reference photos are not uploaded with the request; customers can email them to the atelier after payment.
 
 Orders can be paid through Flutterwave or Paystack. A verified provider webhook confirms payment, records the transaction, clears the customer's online cart, and updates order history. Studio admins accept paid orders, enter courier and tracking details to mark them shipped, and confirm delivery. Customers can see payment and tracking updates in their online account.
 

@@ -16,6 +16,9 @@
   var publishedContentError = "";
   var githubToken = "";
   var supabaseClient = null;
+  var passwordRecoveryActive = new URLSearchParams(location.hash.slice(1)).get("type") === "recovery"
+    || new URLSearchParams(location.search).get("type") === "recovery";
+  var turnstileScriptPromise = null;
   var supabaseUser = null;
   var supabaseProfile = null;
   var supabaseSavedIds = [];
@@ -282,12 +285,12 @@
   function loadSupabaseAccountData() {
     if (!supabaseClient || !supabaseUser) return Promise.resolve();
     return Promise.all([
-      supabaseClient.from("profiles").select("full_name, phone, street_address, city, region, postal_code, country, measurement_unit, measurements").eq("id", supabaseUser.id).maybeSingle(),
+      supabaseClient.from("profiles").select("full_name, phone, street_address, landmark, city, region, postal_code, country, measurement_unit, measurements").eq("id", supabaseUser.id).maybeSingle(),
       supabaseClient.from("saved_inspiration").select("product_id").eq("user_id", supabaseUser.id),
       supabaseClient.from("cart_items").select("product_id, quantity").eq("user_id", supabaseUser.id)
     ]).then(function (results) {
       results.forEach(function (result) { if (result.error) throw result.error; });
-      supabaseProfile = results[0].data || { full_name: "", phone: "", street_address: "", city: "", region: "", postal_code: "", country: "Nigeria", measurement_unit: "cm", measurements: {} };
+      supabaseProfile = results[0].data || { full_name: "", phone: "", street_address: "", landmark: "", city: "", region: "", postal_code: "", country: "Nigeria", measurement_unit: "cm", measurements: {} };
       supabaseSavedIds = (results[1].data || []).map(function (row) { return row.product_id; });
       supabaseCartRows = results[2].data || [];
       updateCartBadge();
@@ -705,24 +708,29 @@
     }
     if (!supabaseClient) {
       selectedCurrency = "NGN";
-      exchangeRateError = exchangeRateError || "Configure Supabase to load current CBN exchange rates.";
+      exchangeRateError = exchangeRateError || "Configure Supabase to load studio-managed exchange rates.";
       return Promise.resolve(false);
     }
     return supabaseClient.functions.invoke("exchange-rates", { method: "GET" }).then(function (result) {
       if (result.error) throw result.error;
       var data = result.data;
-      if (!data || !data.rates || supportedCurrencies.some(function (currency) {
-        return !Number.isFinite(Number(data.rates[currency])) || Number(data.rates[currency]) <= 0;
-      })) {
-        throw new Error("The CBN exchange-rate response is incomplete.");
+      if (!data || !data.rates || Number(data.rates.NGN) !== 1) {
+        throw new Error("The studio exchange-rate response is incomplete.");
       }
-      exchangeRates = data.rates;
-      exchangeRateError = "";
+      exchangeRates = { NGN: 1 };
+      supportedCurrencies.forEach(function (currency) {
+        var rate = Number(data.rates[currency]);
+        if (currency !== "NGN" && Number.isFinite(rate) && rate > 0) exchangeRates[currency] = rate;
+      });
+      if (selectedCurrency !== "NGN" && !exchangeRates[selectedCurrency]) selectedCurrency = "NGN";
+      exchangeRateError = data.missing && data.missing.length
+        ? "The studio has not entered today's rate for " + data.missing.join(", ") + "."
+        : "";
       return true;
     }).catch(function (error) {
-      exchangeRateError = error.message || "Current CBN exchange rates are unavailable.";
+      exchangeRateError = error.message || "Studio-managed exchange rates are unavailable.";
       selectedCurrency = "NGN";
-      console.error("Could not load CBN exchange rates:", error);
+      console.error("Could not load studio exchange rates:", error);
       return false;
     });
   }
@@ -771,7 +779,7 @@
     var hasUnavailableCurrencies = supportedCurrencies.some(function (currency) {
       return currency !== "NGN" && !exchangeRates[currency];
     });
-    return '<div class="currency-widget" id="currency-widget"><button class="currency-toggle" id="currency-toggle" type="button" aria-label="Choose pricing currency; currently ' + selectedCurrency + '" aria-controls="currency-menu" aria-expanded="false" title="Pricing currency: ' + selectedCurrency + '"><span class="currency-toggle-code">' + selectedCurrency + '</span></button><div class="currency-menu" id="currency-menu" role="group" aria-label="Pricing currency options" hidden><p class="currency-menu-title">Prices shown in</p>' + options + (hasUnavailableCurrencies ? '<p class="currency-menu-note">Some currencies are temporarily unavailable.</p>' : "") + '</div></div>';
+    return '<div class="currency-widget" id="currency-widget"><button class="currency-toggle" id="currency-toggle" type="button" aria-label="Choose pricing currency; currently ' + selectedCurrency + '" aria-controls="currency-menu" aria-expanded="false" title="Pricing currency: ' + selectedCurrency + '"><span class="currency-toggle-code">' + selectedCurrency + '</span></button><div class="currency-menu" id="currency-menu" role="group" aria-label="Pricing currency options" hidden><p class="currency-menu-title">Prices shown in</p>' + options + (hasUnavailableCurrencies ? '<p class="currency-menu-note">' + escapeHtml(exchangeRateError || "Today’s studio rates have not been set for all currencies.") + '</p>' : "") + '</div></div>';
   }
 
   function header() {
@@ -845,6 +853,15 @@
       menu.setAttribute("aria-expanded", String(open));
       menu.setAttribute("aria-label", open ? "Close menu" : "Open menu");
       menu.textContent = open ? "×" : "☰";
+    });
+    var mobileNav = $(".mobile-nav", host);
+    $$("a", mobileNav).forEach(function (link) {
+      link.addEventListener("click", function () {
+        mobileNav.classList.remove("open");
+        menu.setAttribute("aria-expanded", "false");
+        menu.setAttribute("aria-label", "Open menu");
+        menu.textContent = "☰";
+      });
     });
   }
   function footer() {
@@ -1027,7 +1044,10 @@
       var item = productById(row.product_id);
       var label = item ? item.name : "Product unavailable";
       var unitPrice = item && hasProductPrice(item) ? formatPrice(effectiveProductPrice(item)) : "Unavailable";
-      return '<article class="account-cart-row"><div class="account-cart-product"><b>' + escapeHtml(label) + '</b><span>' + escapeHtml(unitPrice) + ' each</span>' + (item ? '<small class="fulfillment-label fulfillment-' + productFulfillmentStatus(item, accessories.indexOf(item) !== -1) + '">' + productFulfillmentLabel(item, accessories.indexOf(item) !== -1) + '</small>' : "") + '</div><div class="cart-quantity-control"><button type="button" data-cart-change="-1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Decrease quantity">−</button><span>' + Number(row.quantity) + '</span><button type="button" data-cart-change="1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Increase quantity">+</button></div><button class="cart-remove" type="button" data-cart-remove="' + escapeHtml(row.product_id) + '">Remove</button></article>';
+      var image = item && item.image
+        ? '<img class="account-cart-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(label) + '" loading="lazy">'
+        : '<span class="account-cart-image account-cart-image-empty" aria-hidden="true"></span>';
+      return '<article class="account-cart-row"><div class="account-cart-product">' + image + '<div class="account-cart-product-details"><b>' + escapeHtml(label) + '</b><span>' + escapeHtml(unitPrice) + ' each</span>' + (item ? '<small class="fulfillment-label fulfillment-' + productFulfillmentStatus(item, accessories.indexOf(item) !== -1) + '">' + productFulfillmentLabel(item, accessories.indexOf(item) !== -1) + '</small>' : "") + '</div></div><div class="cart-quantity-control"><button type="button" data-cart-change="-1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Decrease quantity">−</button><span>' + Number(row.quantity) + '</span><button type="button" data-cart-change="1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Increase quantity">+</button></div><button class="cart-remove" type="button" data-cart-remove="' + escapeHtml(row.product_id) + '">Remove</button></article>';
     }).join("") + '</div><div class="account-cart-total"><span>Subtotal</span><b>' + formatPrice(cartSubtotal(rows)) + '</b></div>';
   }
   function setupCommerceEvents() {
@@ -1993,6 +2013,87 @@
     revealElements.forEach(function (element) { observer.observe(element); });
   }
 
+  function loadTurnstile() {
+    if (window.turnstile && typeof window.turnstile.render === "function") {
+      return Promise.resolve(window.turnstile);
+    }
+    if (turnstileScriptPromise) return turnstileScriptPromise;
+    turnstileScriptPromise = new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      script.onload = function () {
+        if (window.turnstile && typeof window.turnstile.render === "function") resolve(window.turnstile);
+        else reject(new Error("Cloudflare Turnstile did not load correctly."));
+      };
+      script.onerror = function () {
+        reject(new Error("Could not load Cloudflare Turnstile."));
+      };
+      document.head.appendChild(script);
+    });
+    return turnstileScriptPromise;
+  }
+  function setupAuthTurnstile(form) {
+    var host = form && $("[data-auth-turnstile]", form);
+    var siteKey = CFG.supabase && typeof CFG.supabase.turnstileSiteKey === "string"
+      ? CFG.supabase.turnstileSiteKey.trim()
+      : "";
+    var state = {
+      enabled: Boolean(siteKey),
+      error: "",
+      token: "",
+      widgetId: null,
+      ready: Promise.resolve()
+    };
+    if (!state.enabled) {
+      if (host) host.hidden = true;
+      return state;
+    }
+    if (!host) {
+      state.error = "The security check is unavailable. Refresh the page and try again.";
+      state.ready = Promise.resolve();
+      return state;
+    }
+    host.hidden = false;
+    host.textContent = "Loading security check…";
+    state.ready = loadTurnstile().then(function (turnstile) {
+      host.textContent = "";
+      state.widgetId = turnstile.render(host, {
+        sitekey: siteKey,
+        callback: function (token) {
+          state.token = token;
+          state.error = "";
+        },
+        "expired-callback": function () {
+          state.token = "";
+        },
+        "error-callback": function () {
+          state.token = "";
+          state.error = "The security check failed to load. Refresh the page and try again.";
+        }
+      });
+    }).catch(function () {
+      state.error = "The security check could not load. Check your connection and refresh the page.";
+      host.textContent = state.error;
+    });
+    return state;
+  }
+  function getAuthCaptchaToken(state) {
+    if (!state.enabled) return Promise.resolve("");
+    return state.ready.then(function () {
+      if (state.error) throw new Error(state.error);
+      if (!state.token) throw new Error("Complete the security check before continuing.");
+      return state.token;
+    });
+  }
+  function resetAuthTurnstile(state, form) {
+    state.token = "";
+    state.error = "";
+    if (state.widgetId !== null && form && document.documentElement.contains(form) && window.turnstile) {
+      window.turnstile.reset(state.widgetId);
+    }
+  }
   function supabaseAccountAuthMarkup() {
     if (!supabaseIsConfigured()) {
       return '<div class="supabase-auth-note"><b>Online customer accounts are not connected yet.</b> The local preview below is saved only in this browser.</div>';
@@ -2000,7 +2101,60 @@
     if (!supabaseClient) {
       return '<div class="supabase-auth-note"><b>Online accounts are unavailable.</b> ' + escapeHtml(supabaseInitializationError || "Check the Supabase URL and publishable key in config.js.") + '</div>';
     }
-    return '<section class="supabase-auth-panel"><p class="eyebrow">SECURE ONLINE ACCOUNT · SYNCED ACROSS DEVICES</p><div class="supabase-auth-grid"><form class="paper-form" id="supabase-create-form"><h2>Create your online account</h2><label>Your name<input name="name" autocomplete="name" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" required></label><label>Email address<input name="email" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button" type="submit">Create account <span>↗</span></button><p class="form-message" aria-live="polite"></p></form><form class="paper-form" id="supabase-login-form"><h2>Sign in to your online account</h2><label>Email address<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button" type="submit">Sign in <span>↗</span></button><p class="form-message" aria-live="polite"></p></form></div><p class="account-local-note">Online orders and saved inspiration sync across devices. Your old local preview account remains separate.</p></section>';
+    return '<section class="supabase-auth-panel"><p class="eyebrow">SECURE ONLINE ACCOUNT · SYNCED ACROSS DEVICES</p><div class="supabase-auth-grid"><form class="paper-form" id="supabase-create-form"><h2>Create your online account</h2><label>Your name<input name="name" autocomplete="name" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" required></label><label>Email address<input name="email" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><div class="auth-turnstile" data-auth-turnstile hidden></div><button class="button" type="submit">Create account <span>↗</span></button><p class="form-message" aria-live="polite"></p></form><form class="paper-form" id="supabase-login-form"><h2>Sign in to your online account</h2><label>Email address<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><div class="auth-turnstile" data-auth-turnstile hidden></div><button class="button" type="submit">Sign in <span>↗</span></button><button class="text-link" type="button" data-show-password-reset>Forgot password?</button><p class="form-message" aria-live="polite"></p></form></div><p class="account-local-note">Online orders and saved inspiration sync across devices. Your old local preview account remains separate.</p></section>';
+  }
+  function renderPasswordResetRequest(root) {
+    root.innerHTML = '<section class="supabase-auth-panel"><p class="eyebrow">ACCOUNT RECOVERY</p><form class="paper-form password-recovery-form" id="supabase-reset-form"><h2>Reset your password</h2><p>Enter the email address for your online account. We’ll send a secure reset link if it matches an account.</p><label>Email address<input name="email" type="email" autocomplete="email" required></label><div class="auth-turnstile" data-auth-turnstile hidden></div><button class="button" type="submit">Send reset link <span>↗</span></button><button class="text-link" type="button" data-return-to-login>Back to sign in</button><p class="form-message" aria-live="polite"></p></form></section>';
+    var form = $("#supabase-reset-form", root);
+    var captcha = setupAuthTurnstile(form);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var message = $(".form-message", form);
+      var button = $('button[type="submit"]', form);
+      var email = String(new FormData(form).get("email") || "").trim().toLowerCase();
+      button.disabled = true;
+      getAuthCaptchaToken(captcha).then(function (captchaToken) {
+        var options = { redirectTo: new URL("account.html", location.href).href };
+        if (captchaToken) options.captchaToken = captchaToken;
+        return supabaseClient.auth.resetPasswordForEmail(email, options);
+      }).then(function (result) {
+        if (result.error) throw result.error;
+        message.textContent = "If an online account uses that email, a password reset link has been sent.";
+      }).catch(function (error) {
+        message.textContent = "We couldn’t send the reset link: " + error.message;
+      }).then(function () {
+        resetAuthTurnstile(captcha, form);
+        button.disabled = false;
+      });
+    });
+    $("[data-return-to-login]", form).addEventListener("click", function () { renderAccount(); });
+  }
+  function renderPasswordRecovery(root) {
+    root.innerHTML = '<section class="supabase-auth-panel"><p class="eyebrow">ACCOUNT RECOVERY</p><form class="paper-form password-recovery-form" id="supabase-update-password"><h2>Choose a new password</h2><label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button" type="submit">Update password <span>↗</span></button><p class="form-message" aria-live="polite"></p></form></section>';
+    var form = $("#supabase-update-password", root);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var data = new FormData(form);
+      var message = $(".form-message", form);
+      var button = $('button[type="submit"]', form);
+      var password = String(data.get("password") || "");
+      if (password !== String(data.get("confirm_password") || "")) {
+        message.textContent = "The passwords do not match.";
+        return;
+      }
+      button.disabled = true;
+      message.textContent = "Updating your password…";
+      supabaseClient.auth.updateUser({ password: password }).then(function (result) {
+        if (result.error) throw result.error;
+        passwordRecoveryActive = false;
+        history.replaceState(null, "", location.pathname);
+        message.textContent = "Your password has been updated. You can continue to your account.";
+        window.setTimeout(function () { renderAccount(); }, 900);
+      }).catch(function (error) {
+        message.textContent = "We couldn’t update your password: " + error.message;
+        button.disabled = false;
+      });
+    });
   }
   function activateSupabaseUser(user) {
     supabaseUser = user;
@@ -2016,6 +2170,10 @@
     if (!supabaseClient) return;
     var createForm = $("#supabase-create-form", root);
     var loginForm = $("#supabase-login-form", root);
+    var resetButton = $("[data-show-password-reset]", root);
+    if (resetButton) resetButton.addEventListener("click", function () { renderPasswordResetRequest(root); });
+    var createCaptcha = setupAuthTurnstile(createForm);
+    var loginCaptcha = setupAuthTurnstile(loginForm);
     addRememberMeCheckbox(createForm, localStorage.getItem(supabaseRememberKey) === "true");
     addRememberMeCheckbox(loginForm, localStorage.getItem(supabaseRememberKey) === "true");
     if (createForm) createForm.addEventListener("submit", function (event) {
@@ -2024,14 +2182,18 @@
       var data = new FormData(createForm);
       var submit = $('button[type="submit"]', createForm);
       submit.disabled = true;
-      setSupabaseRememberPreference(createForm);
-      supabaseClient.auth.signUp({
-        email: String(data.get("email") || "").trim().toLowerCase(),
-        password: String(data.get("password") || ""),
-        options: {
+      getAuthCaptchaToken(createCaptcha).then(function (captchaToken) {
+        setSupabaseRememberPreference(createForm);
+        var options = {
           emailRedirectTo: new URL("account.html", location.href).href,
           data: { full_name: String(data.get("name") || "").trim(), phone: String(data.get("phone") || "").trim() }
-        }
+        };
+        if (captchaToken) options.captchaToken = captchaToken;
+        return supabaseClient.auth.signUp({
+          email: String(data.get("email") || "").trim().toLowerCase(),
+          password: String(data.get("password") || ""),
+          options: options
+        });
       }).then(function (result) {
         if (result.error) throw result.error;
         if (!result.data.session || !result.data.user) {
@@ -2042,6 +2204,7 @@
       }).catch(function (error) {
         message.textContent = "We couldn’t create your online account: " + error.message;
       }).then(function () {
+        resetAuthTurnstile(createCaptcha, createForm);
         submit.disabled = false;
       });
     });
@@ -2051,16 +2214,21 @@
       var data = new FormData(loginForm);
       var submit = $('button[type="submit"]', loginForm);
       submit.disabled = true;
-      setSupabaseRememberPreference(loginForm);
-      supabaseClient.auth.signInWithPassword({
-        email: String(data.get("email") || "").trim().toLowerCase(),
-        password: String(data.get("password") || "")
+      getAuthCaptchaToken(loginCaptcha).then(function (captchaToken) {
+        setSupabaseRememberPreference(loginForm);
+        var credentials = {
+          email: String(data.get("email") || "").trim().toLowerCase(),
+          password: String(data.get("password") || "")
+        };
+        if (captchaToken) credentials.options = { captchaToken: captchaToken };
+        return supabaseClient.auth.signInWithPassword(credentials);
       }).then(function (result) {
         if (result.error) throw result.error;
         return activateSupabaseUser(result.data.user).then(function () { renderAccount(); });
       }).catch(function (error) {
         message.textContent = "We couldn’t sign in: " + error.message;
       }).then(function () {
+        resetAuthTurnstile(loginCaptcha, loginForm);
         submit.disabled = false;
       });
     });
@@ -2169,7 +2337,33 @@
     var measurementInputs = measurementFields.map(function (field) {
       return '<label>' + field[1] + '<input name="measurement_' + field[0] + '" type="number" min="0.1" max="400" step="0.1" value="' + escapeHtml(measurements[field[0]] || "") + '"></label>';
     }).join("");
-    return '<section class="account-profile"><div class="section-heading"><div><p class="eyebrow">YOUR DETAILS</p><h2>Customer profile</h2></div><span class="collection-count">Private to your account</span></div><form class="profile-form" id="customer-profile-form"><div class="profile-contact-grid"><label>Full name<input name="full_name" autocomplete="name" maxlength="120" value="' + escapeHtml(profile.full_name || "") + '" required></label><label>Email<input type="email" value="' + escapeHtml(email || "") + '" readonly></label><label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="40" value="' + escapeHtml(profile.phone || "") + '" required></label></div><h3>Saved delivery address</h3><div class="profile-address-grid"><label>Street address<input name="street_address" autocomplete="street-address" maxlength="240" value="' + escapeHtml(profile.street_address || "") + '"></label><label>City<input name="city" autocomplete="address-level2" maxlength="100" value="' + escapeHtml(profile.city || "") + '"></label><label>State / region<input name="region" autocomplete="address-level1" maxlength="100" value="' + escapeHtml(profile.region || "") + '"></label><label>Postal code<input name="postal_code" autocomplete="postal-code" maxlength="24" value="' + escapeHtml(profile.postal_code || "") + '"></label><label>Country<input name="country" autocomplete="country-name" maxlength="80" value="' + escapeHtml(profile.country || "Nigeria") + '" required></label></div><details class="profile-measurements"><summary>Optional made-to-measure measurements</summary><p>Enter measurements only if you would like the atelier to keep them for your requests. You can leave any field blank.</p><label>Units<select name="measurement_unit"><option value="cm"' + ((profile.measurement_unit || "cm") === "cm" ? " selected" : "") + '>Centimetres</option><option value="in"' + (profile.measurement_unit === "in" ? " selected" : "") + '>Inches</option></select></label><div class="profile-measurement-grid">' + measurementInputs + '</div></details><div class="product-form-actions"><button class="button" type="submit">Save profile <span>↗</span></button><span class="form-message" aria-live="polite"></span></div></form></section>';
+    return '<section class="account-profile"><div class="section-heading"><div><p class="eyebrow">YOUR DETAILS</p><h2>Customer profile</h2></div><span class="collection-count">Private to your account</span></div><form class="profile-form" id="customer-profile-form"><div class="profile-contact-grid"><label>Full name<input name="full_name" autocomplete="name" maxlength="120" value="' + escapeHtml(profile.full_name || "") + '" required></label><label>Email<input type="email" value="' + escapeHtml(email || "") + '" readonly></label><label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="40" value="' + escapeHtml(profile.phone || "") + '" required></label></div><h3>Saved delivery address</h3><div class="profile-address-grid"><label>Street name and number<input name="street_address" autocomplete="street-address" maxlength="240" value="' + escapeHtml(profile.street_address || "") + '"></label><label>Landmark / nearby place<input name="landmark" maxlength="160" value="' + escapeHtml(profile.landmark || "") + '"></label><label>City<input name="city" autocomplete="address-level2" maxlength="100" value="' + escapeHtml(profile.city || "") + '"></label><label>State / region<input name="region" autocomplete="address-level1" maxlength="100" value="' + escapeHtml(profile.region || "") + '"></label><label>Postcode<input name="postal_code" autocomplete="postal-code" maxlength="24" value="' + escapeHtml(profile.postal_code || "") + '"></label><label>Country<input name="country" autocomplete="country-name" maxlength="80" value="' + escapeHtml(profile.country || "Nigeria") + '" required></label></div><details class="profile-measurements"><summary>Optional made-to-measure measurements</summary><p>Enter measurements only if you would like the atelier to keep them for your requests. You can leave any field blank.</p><label>Units<select name="measurement_unit"><option value="cm"' + ((profile.measurement_unit || "cm") === "cm" ? " selected" : "") + '>Centimetres</option><option value="in"' + (profile.measurement_unit === "in" ? " selected" : "") + '>Inches</option></select></label><div class="profile-measurement-grid">' + measurementInputs + '</div></details><div class="product-form-actions"><button class="button" type="submit">Save profile <span>↗</span></button><span class="form-message" aria-live="polite"></span></div></form></section>';
+  }
+  function checkoutAddressMarkup(profile) {
+    var fields = [
+      ["street_address", "Street name and number", "street-address", 240],
+      ["landmark", "Landmark / nearby place", "", 160],
+      ["city", "City", "address-level2", 100],
+      ["region", "State / region", "address-level1", 100],
+      ["postal_code", "Postcode", "postal-code", 24],
+      ["country", "Country", "country-name", 80]
+    ];
+    return '<div class="checkout-address-grid">' + fields.map(function (field) {
+      return '<label>' + field[1] + '<input name="' + field[0] + '"' + (field[2] ? ' autocomplete="' + field[2] + '"' : "") + ' maxlength="' + field[3] + '" value="' + escapeHtml(profile[field[0]] || (field[0] === "country" ? "Nigeria" : "")) + '" required></label>';
+    }).join("") + '</div>';
+  }
+  function formatDeliveryAddress(data) {
+    return [
+      ["Street", "street_address"],
+      ["Landmark", "landmark"],
+      ["City", "city"],
+      ["State / region", "region"],
+      ["Postcode", "postal_code"],
+      ["Country", "country"]
+    ].map(function (field) {
+      var value = String(data.get(field[1]) || "").trim();
+      return value ? field[0] + ": " + value : "";
+    }).filter(Boolean).join("\n");
   }
   function setupCustomerProfile(root) {
     var form = $("#customer-profile-form", root);
@@ -2195,7 +2389,7 @@
         message.textContent = "Enter measurements between 0.1 and 400, or leave the field blank.";
         return;
       }
-      var addressFields = ["street_address", "city", "region", "postal_code", "country"];
+      var addressFields = ["street_address", "landmark", "city", "region", "postal_code", "country"];
       var profile = {
         full_name: String(data.get("full_name") || "").trim(),
         phone: String(data.get("phone") || "").trim(),
@@ -2220,7 +2414,9 @@
         if (checkout) {
           checkout.elements.name.value = profile.full_name;
           checkout.elements.phone.value = profile.phone;
-          checkout.elements.address.value = [profile.street_address, profile.city, profile.region, profile.postal_code, profile.country].filter(Boolean).join(", ");
+          addressFields.forEach(function (field) {
+            checkout.elements[field].value = profile[field] || "";
+          });
         }
       }).catch(function (error) {
         message.textContent = "We couldn’t save your profile: " + error.message;
@@ -2283,7 +2479,8 @@
             ? '<p class="account-order-payment">Refund recorded · ' + escapeHtml(formatPaymentAmount(order.payment_amount, order.payment_currency)) + '</p>'
             : '<p class="account-order-payment">Payment pending</p>';
         return '<article class="account-order-card"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><ul class="account-order-items">' + items.map(function (item) {
-          return '<li><span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span><b>' + formatPrice(item.line_total) + '</b></li>';
+          var image = item.image ? '<img class="order-item-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name) + '" loading="lazy">' : '<span class="order-item-image order-item-image-empty" aria-hidden="true"></span>';
+          return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + cancellationDetailsMarkup("order", order) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
       }).join("") + '</div>' : '<p class="empty-state">Your order history will appear here after you place an order.</p>';
       var consultationMarkup = consultations.length ? consultations.map(function (consultation) {
@@ -2295,6 +2492,8 @@
         ? '<p class="checkout-note" role="status">Checkout returned to the site. Payment is being verified; your order or consultation will update after confirmation. <button class="text-link" id="refresh-payment-status" type="button">Refresh status</button></p>'
         : "";
       root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ONLINE ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(customerName.split(" ")[0]) + '.</em></h1><p>Your bag, saved inspiration and order updates sync with your account.</p></div><button class="admin-btn" id="supabase-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a><a class="text-link" href="#cart-section">View your bag · <span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span></a></div>' + customerProfileMarkup(profile, supabaseUser.email) + paymentNotice + (supabaseAccountError ? '<p class="account-error" role="alert">' + escapeHtml(supabaseAccountError) + '</p>' : '') + '<section class="account-cart" id="cart-section"><div class="section-heading"><div><p class="eyebrow">YOUR BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span> items</span></div>' + cartRowsMarkup(supabaseCartRows) + (supabaseCartRows.length ? '<form class="checkout-form" id="checkout-form"><h3>Delivery details</h3><div class="form-pair"><label>Name<input name="name" autocomplete="name" value="' + escapeHtml(profile.full_name || customerName) + '" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" value="' + escapeHtml(profile.phone || "") + '" required></label></div><label>Delivery address<textarea name="address" rows="3" autocomplete="street-address" required>' + escapeHtml([profile.street_address, profile.city, profile.region, profile.postal_code, profile.country].filter(Boolean).join(", ")) + '</textarea></label>' + paymentMethodsMarkup() + '<p class="checkout-note">Choose Flutterwave or Paystack for secure payment. Paystack is available in NGN only; Wise will be enabled after Wise Platform access is connected. Prices use current exchange rates and checkout charges in ' + escapeHtml(selectedCurrency) + '.</p><button class="button" type="submit">Pay and place order <span>↗</span></button><p class="form-message" aria-live="polite"></p></form>' : '') + '</section><section class="account-orders"><div class="section-heading"><div><p class="eyebrow">YOUR PURCHASES</p><h2>Order history</h2></div><span class="collection-count">' + orders.length + (orders.length === 1 ? " order" : " orders") + '</span></div>' + orderMarkup + '</section><section class="account-consultations"><div class="section-heading"><div><p class="eyebrow">YOUR APPOINTMENTS</p><h2>Consultations</h2></div><span class="collection-count">' + consultations.length + (consultations.length === 1 ? " request" : " requests") + '</span></div>' + consultationMarkup + '</section><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Liked inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
+      var checkoutAddress = $('textarea[name="address"]', root);
+      if (checkoutAddress) checkoutAddress.outerHTML = checkoutAddressMarkup(profile);
       var refreshPaymentStatus = $("#refresh-payment-status", root);
       if (refreshPaymentStatus) refreshPaymentStatus.addEventListener("click", function () { renderSupabaseAccount(root); });
       setupCustomerProfile(root);
@@ -2340,7 +2539,7 @@
           p_items: supabaseCartRows.map(function (row) { return { product_id: row.product_id, quantity: Number(row.quantity) }; }),
           p_customer_name: String(data.get("name") || "").trim(),
           p_phone: String(data.get("phone") || "").trim(),
-          p_shipping_address: String(data.get("address") || "").trim()
+          p_shipping_address: formatDeliveryAddress(data)
         });
       orderPromise.then(function (result) {
         if (result.error) throw result.error;
@@ -2371,6 +2570,10 @@
   function renderAccount() {
     var root = $("#account-root");
     if (!root) return;
+    if (passwordRecoveryActive && supabaseClient) {
+      renderPasswordRecovery(root);
+      return;
+    }
     if (supabaseUser && supabaseClient) {
       renderSupabaseAccount(root);
       return;
@@ -2849,7 +3052,7 @@
       var regularPriceNgn = regularPrice === null ? null : convertAmount(regularPrice, priceCurrency, "NGN");
       var discountedPriceNgn = discountedPrice === null ? null : convertAmount(discountedPrice, priceCurrency, "NGN");
       if ((regularPrice !== null && regularPriceNgn === null) || (discountedPrice !== null && discountedPriceNgn === null)) {
-        message.textContent = "The selected CBN rate is unavailable. Select NGN or try again later.";
+        message.textContent = "Today's studio rate is unavailable for the selected currency. Select NGN or try again later.";
         return;
       }
       if (regularPriceNgn !== null) regularPriceNgn = Math.round(regularPriceNgn);
@@ -3014,17 +3217,22 @@
       return;
     }
     if (!supabaseUser) {
-      host.innerHTML = '<div class="admin-panel"><p class="eyebrow">ONLINE ORDER MANAGEMENT</p><h2>Sign in as the studio admin</h2><p class="catalog-help">Use the Supabase account that has been granted admin access. This is separate from the GitHub publishing token.</p><form class="admin-supabase-login" id="admin-supabase-login"><div class="admin-supabase-login-fields"><label>Email<input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label></div><div class="admin-supabase-login-actions"><button class="button" type="submit">Sign in <span aria-hidden="true">↗</span></button><span class="form-message" role="status" aria-live="polite"></span></div></form></div>';
+      host.innerHTML = '<div class="admin-panel"><p class="eyebrow">ONLINE ORDER MANAGEMENT</p><h2>Sign in as the studio admin</h2><p class="catalog-help">Use the Supabase account that has been granted admin access. This is separate from the GitHub publishing token.</p><form class="admin-supabase-login" id="admin-supabase-login"><div class="admin-supabase-login-fields"><label>Email<input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label></div><div class="auth-turnstile" data-auth-turnstile hidden></div><div class="admin-supabase-login-actions"><button class="button" type="submit">Sign in <span aria-hidden="true">↗</span></button><span class="form-message" role="status" aria-live="polite"></span></div></form></div>';
       var loginForm = $("#admin-supabase-login", host);
+      var loginCaptcha = setupAuthTurnstile(loginForm);
       loginForm.addEventListener("submit", function (event) {
         event.preventDefault();
         var data = new FormData(loginForm);
         var message = $(".form-message", loginForm);
         var button = $('button[type="submit"]', loginForm);
         button.disabled = true;
-        supabaseClient.auth.signInWithPassword({
-          email: String(data.get("email") || "").trim().toLowerCase(),
-          password: String(data.get("password") || "")
+        getAuthCaptchaToken(loginCaptcha).then(function (captchaToken) {
+          var credentials = {
+            email: String(data.get("email") || "").trim().toLowerCase(),
+            password: String(data.get("password") || "")
+          };
+          if (captchaToken) credentials.options = { captchaToken: captchaToken };
+          return supabaseClient.auth.signInWithPassword(credentials);
         }).then(function (result) {
           if (result.error) throw result.error;
           supabaseUser = result.data.user;
@@ -3032,6 +3240,7 @@
         }).catch(function (error) {
           message.textContent = "Couldn’t sign in to order management: " + error.message;
         }).then(function () {
+          resetAuthTurnstile(loginCaptcha, loginForm);
           button.disabled = false;
         });
       });
@@ -3044,18 +3253,21 @@
       return syncCatalogToSupabase();
     }).then(function () {
       return Promise.all([
-        supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, customer_email, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, quantity, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false }),
+        supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, customer_email, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, image, quantity, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false }),
         supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, customer_name, customer_email, phone, preferred_date, preferred_time, details, fee_ngn, payment_provider, payment_currency, payment_amount, payment_status, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false }),
         supabaseClient.from("site_settings").select("value").eq("key", "consultation_fee_ngn").single(),
-        supabaseClient.rpc("admin_list_customers")
+        supabaseClient.rpc("admin_list_customers"),
+        supabaseClient.from("site_settings").select("key, value, updated_at").in("key", ["exchange_rate_usd", "exchange_rate_eur", "exchange_rate_gbp"])
       ]);
     }).then(function (results) {
       if (results[0].error) throw results[0].error;
       if (results[1].error) throw results[1].error;
       if (results[2].error) throw results[2].error;
+      if (results[4].error) throw results[4].error;
       var orders = results[0].data || [];
       var consultations = results[1].data || [];
       var customers = results[3].data || [];
+      var rateRows = results[4].data || [];
       var customersMarkup = results[3].error
         ? '<section class="admin-online-customers"><div class="section-heading"><div><p class="eyebrow">ONLINE CUSTOMER ACCOUNTS</p><h2>Registered customers</h2></div></div><p class="account-error" role="alert">Couldn’t load online customer accounts: ' + escapeHtml(results[3].error.message) + '</p></section>'
         : '<section class="admin-online-customers"><div class="section-heading"><div><p class="eyebrow">ONLINE CUSTOMER ACCOUNTS</p><h2>Registered customers · ' + customers.length + '</h2></div></div><p class="catalog-help">Online sign-ups from Supabase. Browser-only preview accounts are not included.</p>' + onlineCustomerTable(customers) + '</section>';
@@ -3064,9 +3276,49 @@
         throw new Error("The consultation fee setting is invalid.");
       }
       consultationFeeNgn = configuredConsultationFee;
+      var rateValues = {};
+      var rateKeys = { USD: "exchange_rate_usd", EUR: "exchange_rate_eur", GBP: "exchange_rate_gbp" };
+      Object.keys(rateKeys).forEach(function (currency) {
+        var row = rateRows.find(function (entry) { return entry.key === rateKeys[currency]; });
+        rateValues[currency] = row ? row.value : "";
+      });
+      function lagosDate(value) {
+        var parts = new Intl.DateTimeFormat("en", {
+          timeZone: "Africa/Lagos",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).formatToParts(new Date(value));
+        return parts.find(function (part) { return part.type === "year"; }).value + "-"
+          + parts.find(function (part) { return part.type === "month"; }).value + "-"
+          + parts.find(function (part) { return part.type === "day"; }).value;
+      }
+      function formatLagosTimestamp(value) {
+        return new Intl.DateTimeFormat("en", {
+          timeZone: "Africa/Lagos",
+          dateStyle: "medium",
+          timeStyle: "short"
+        }).format(new Date(value)) + " (Lagos time)";
+      }
+      var todayInLagos = lagosDate(new Date());
+      var ratesCurrent = Object.keys(rateKeys).every(function (currency) {
+        var row = rateRows.find(function (entry) { return entry.key === rateKeys[currency]; });
+        return !!row && Number.isFinite(Number(row.value)) && Number(row.value) > 0
+          && !!row.updated_at && lagosDate(row.updated_at) === todayInLagos;
+      });
+      var latestRateUpdate = rateRows.reduce(function (latest, row) {
+        return row.updated_at && (!latest || new Date(row.updated_at) > new Date(latest)) ? row.updated_at : latest;
+      }, "");
+      var rateStatus = ratesCurrent
+        ? "Last saved " + formatLagosTimestamp(latestRateUpdate) + "."
+        : "Today’s rates are not complete yet. Foreign currencies stay disabled until all three are saved.";
+      var exchangeRateForm = '<form class="admin-exchange-rate-form" id="admin-exchange-rate-form"><h3>Daily exchange rates</h3><p>Enter how many Nigerian naira equal one unit of each currency. These rates expire at midnight Lagos time.</p><div class="exchange-rate-inputs">' + ["USD", "EUR", "GBP"].map(function (currency) {
+        return '<label>' + currency + ' · NGN per 1 ' + currency + '<input name="' + currency + '" type="number" min="0.01" max="10000000" step="0.01" value="' + escapeHtml(rateValues[currency]) + '" required></label>';
+      }).join("") + '</div><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save today’s rates</button><span class="form-message" role="status" aria-live="polite"></span></div><p class="catalog-help" id="exchange-rate-status" role="status">' + escapeHtml(rateStatus) + '</p></form>';
       var cards = orders.map(function (order) {
         var items = (order.order_items || []).map(function (item) {
-          return '<li><span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span><b>' + formatPrice(item.line_total) + '</b></li>';
+          var image = item.image ? '<img class="order-item-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name) + '" loading="lazy">' : '<span class="order-item-image order-item-image-empty" aria-hidden="true"></span>';
+          return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("");
         var history = (order.order_status_history || []).map(function (entry) {
           return '<li>' + escapeHtml(orderStatusLabel(entry.status)) + ' · ' + escapeHtml(formatDate(entry.created_at)) + '</li>';
@@ -3112,8 +3364,31 @@
           : consultation.payment_status === "refunded" ? "Refund recorded" : "Payment pending";
         return '<article class="admin-order-card"><div class="admin-order-heading"><div><p class="eyebrow">' + escapeHtml(consultation.request_type.replace(/_/g, " ")) + ' · ' + escapeHtml(consultation.status.replace(/_/g, " ")) + '</p><h3>' + escapeHtml(consultation.customer_name) + '</h3></div><time>' + escapeHtml(formatDate(consultation.created_at)) + '</time></div><div class="admin-order-customer"><a href="mailto:' + escapeHtml(consultation.customer_email) + '">' + escapeHtml(consultation.customer_email) + '</a><a href="tel:' + escapeHtml(consultation.phone) + '">' + escapeHtml(consultation.phone) + '</a><p>' + mode + ' · ' + appointment + '</p><p>Consultation fee: ' + escapeHtml(payment) + '</p>' + detailMarkup + '</div>' + adminCancellationMarkup("consultation", consultation) + '</article>';
       }).join("");
-      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div><form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + (orders.length ? '<div class="admin-order-list">' + cards + '</div>' : '<p class="empty-state">No customer orders have been placed yet.</p>') + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + customersMarkup + '</div>';
+      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + exchangeRateForm + '<form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + (orders.length ? '<div class="admin-order-list">' + cards + '</div>' : '<p class="empty-state">No customer orders have been placed yet.</p>') + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + customersMarkup + '</div>';
       $("#admin-order-refresh", host).addEventListener("click", renderAdminOrders);
+      $("#admin-exchange-rate-form", host).addEventListener("submit", function (event) {
+        event.preventDefault();
+        var form = event.currentTarget;
+        var data = new FormData(form);
+        var button = $('button[type="submit"]', form);
+        var message = $(".form-message", form);
+        var rates = { USD: Number(data.get("USD")), EUR: Number(data.get("EUR")), GBP: Number(data.get("GBP")) };
+        if (Object.keys(rates).some(function (currency) { return !Number.isFinite(rates[currency]) || rates[currency] <= 0; })) {
+          message.textContent = "Enter a positive rate for USD, EUR, and GBP.";
+          return;
+        }
+        button.disabled = true;
+        message.textContent = "Saving today’s rates…";
+        supabaseClient.rpc("admin_set_exchange_rates", { p_rates: rates }).then(function (result) {
+          if (result.error) throw result.error;
+          message.textContent = "All three rates saved. Reload the storefront to apply them.";
+          $("#exchange-rate-status", host).textContent = "Last saved " + formatLagosTimestamp(new Date()) + ".";
+        }).catch(function (error) {
+          message.textContent = "Couldn’t save exchange rates: " + error.message;
+        }).then(function () {
+          button.disabled = false;
+        });
+      });
       $("#admin-consultation-fee-form", host).addEventListener("submit", function (event) {
         event.preventDefault();
         var form = event.currentTarget;
