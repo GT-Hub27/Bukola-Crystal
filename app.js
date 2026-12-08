@@ -1788,14 +1788,9 @@
       var overlaps = heroRect.top < headerRect.bottom && heroRect.bottom > headerRect.top;
       if (!overlaps) {
         headerElement.classList.remove("hero-underlay");
-        headerElement.style.removeProperty("--hero-glass-progress");
-        headerElement.style.removeProperty("--hero-glass-alpha");
         return;
       }
-      var progress = Math.max(0, Math.min(1, (headerRect.bottom - heroRect.top) / Math.max(1, headerRect.height)));
       headerElement.classList.add("hero-underlay");
-      headerElement.style.setProperty("--hero-glass-progress", progress.toFixed(3));
-      headerElement.style.setProperty("--hero-glass-alpha", (0.1 + (1 - progress) * 0.8).toFixed(3));
     }
     function scheduleUpdate() {
       if (scheduled) return;
