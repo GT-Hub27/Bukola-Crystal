@@ -1117,11 +1117,7 @@
     return '<article class="work-card" data-item="' + escapeHtml(item.id) + '" data-accessory="' + (isAccessory ? "true" : "false") + '" tabindex="0" aria-label="View ' + escapeHtml(item.name) + '"><div class="work-image">' + picture + (badge ? '<span class="work-badge">' + escapeHtml(badge) + '</span>' : "") + (promo ? '<span class="work-badge work-badge-promo">' + promo + '</span>' : "") + '<button class="save-inspiration' + (isSaved ? " saved" : "") + '" type="button" data-save="' + escapeHtml(item.id) + '" aria-label="' + (isSaved ? "Remove from" : "Add to") + ' inspiration" aria-pressed="' + isSaved + '">' + (isSaved ? "♥" : "♡") + '</button></div><div class="work-meta"><div class="work-title-row"><h3 class="work-title">' + escapeHtml(item.name) + '</h3><span class="work-category">' + escapeHtml(item.category) + '</span></div><p class="work-tagline">“' + escapeHtml(caption(item, "tagline")) + '”</p>' + productDetailsMarkup(item, isAccessory) + '<span class="view-design">' + (isAccessory ? "View & order" : "View this story") + ' ↗</span>' + cartButtonMarkup(item) + '</div></article>';
   }
   function renderCollection() {
-    var featured = $('[data-collection="featured"]');
-    if (featured) featured.innerHTML = works.map(function (item) { return card(item, false, "CUSTOM LOOK"); }).join("");
-    var homeDesigns = $('[data-collection="home-designs"]');
-    if (homeDesigns) homeDesigns.innerHTML = works.filter(function (item) { return item.showOnHome !== false; }).map(function (item) { return card(item, false, "MADE TO MEASURE"); }).join("");
-    setupFeaturedCarousel();
+    setupHomeImageCarousels();
     var featuredAccessories = $('[data-collection="featured-accessories"]');
     if (featuredAccessories) featuredAccessories.innerHTML = accessories.map(function (item) { return card(item, true, "HAND FINISHED"); }).join("");
     setupAccessoryCarousel();
@@ -1161,12 +1157,74 @@
   function setupAccessoryCarousel() {
     setupHorizontalCarousel(".accessory-carousel", '[data-collection="featured-accessories"]', ".accessory-scroll");
   }
-  function setupFeaturedCarousel() {
-    var carousel = $(".featured-carousel");
-    var track = $('[data-collection="featured"]', carousel || document);
-    var dots = $("[data-featured-carousel-dots]", carousel || document);
-    if (!carousel || !track || !dots) return;
-    setupDotCarousel(carousel, track, dots, ".work-card", "Show featured designs");
+  function setupHomeImageCarousels() {
+    if (document.body.dataset.page !== "home") return;
+    var featuredHost = $("[data-home-featured-carousel]");
+    var archiveHost = $("[data-home-archive-carousel]");
+    var featuredItems = works.filter(function (item) { return item.image && validStoryImageSource(item.image); });
+    var archiveItems = featuredItems.filter(function (item) { return item.showOnHome !== false; });
+    function imageMarkup(item, index, className) {
+      return '<figure class="' + className + (index === 0 ? " is-active" : "") + '" aria-hidden="' + (index === 0 ? "false" : "true") + '"><img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name + " occasionwear design") + '" draggable="false" ' + (index ? 'loading="lazy"' : 'fetchpriority="high"') + '></figure>';
+    }
+    if (featuredHost) {
+      if (featuredHost._imageCarouselTimer) window.clearInterval(featuredHost._imageCarouselTimer);
+      featuredHost.innerHTML = featuredItems.map(function (item, index) {
+        return '<a class="home-featured-slide' + (index === 0 ? " is-active" : "") + '" href="women.html" aria-label="Explore the collection: ' + escapeHtml(item.name) + '" aria-hidden="' + (index === 0 ? "false" : "true") + '" tabindex="' + (index === 0 ? "0" : "-1") + '"><img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name + " occasionwear design") + '" ' + (index ? 'loading="lazy"' : 'fetchpriority="high"') + '></a>';
+      }).join("");
+      var featuredSlides = $$(".home-featured-slide", featuredHost);
+      var featuredIndex = 0;
+      function showFeatured(index) {
+        featuredIndex = index % featuredSlides.length;
+        featuredSlides.forEach(function (slide, slideIndex) {
+          var active = slideIndex === featuredIndex;
+          slide.classList.toggle("is-active", active);
+          slide.setAttribute("aria-hidden", active ? "false" : "true");
+          slide.tabIndex = active ? 0 : -1;
+        });
+      }
+      var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (featuredSlides.length > 1 && !reduceMotion) {
+        featuredHost._imageCarouselTimer = window.setInterval(function () {
+          if (!document.hidden && !featuredHost.matches(":hover") && !featuredHost.contains(document.activeElement)) {
+            showFeatured(featuredIndex + 1);
+          }
+        }, 5200);
+      }
+    }
+    if (archiveHost) {
+      archiveHost.innerHTML = archiveItems.map(function (item, index) {
+        return imageMarkup(item, index, "home-archive-slide");
+      }).join("");
+      var archiveSlides = $$(".home-archive-slide", archiveHost);
+      var archiveIndex = 0;
+      function showArchiveNext() {
+        if (archiveSlides.length < 2) return;
+        archiveSlides[archiveIndex].setAttribute("aria-hidden", "true");
+        archiveSlides[archiveIndex].classList.remove("is-active");
+        archiveIndex = (archiveIndex + 1) % archiveSlides.length;
+        archiveSlides[archiveIndex].setAttribute("aria-hidden", "false");
+        archiveSlides[archiveIndex].classList.add("is-active");
+      }
+      var swipeStart = null;
+      archiveHost.onpointerdown = function (event) {
+        if (event.isPrimary && (event.pointerType !== "mouse" || event.button === 0)) {
+          swipeStart = event.clientX;
+          if (archiveHost.setPointerCapture) archiveHost.setPointerCapture(event.pointerId);
+        }
+      };
+      archiveHost.onpointerup = function (event) {
+        if (swipeStart === null) return;
+        if (event.clientX - swipeStart > 45) showArchiveNext();
+        swipeStart = null;
+      };
+      archiveHost.onpointercancel = function () { swipeStart = null; };
+      archiveHost.onkeydown = function (event) {
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          showArchiveNext();
+        }
+      };
+    }
   }
   function setupDotCarousel(carousel, track, dots, cardSelector, label) {
     var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
