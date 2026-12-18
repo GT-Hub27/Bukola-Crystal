@@ -9,6 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="preload" href="site-content.json" as="fetch" crossorigin="anonymous">
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="home">
@@ -45,23 +47,38 @@
       </div>
     </section>
 
-    <section class="showcase section-wrap home-featured">
-      <div class="section-heading"><div><p class="eyebrow">A FEW FAVOURITES</p><h2>Made to make <em>an entrance.</em></h2></div><a class="text-link" href="women.html">Explore the collection <span>↗</span></a></div>
-      <div class="featured-carousel">
-        <div class="work-grid" data-collection="featured" tabindex="0" aria-label="Featured designs. Swipe or scroll horizontally to explore."></div>
-        <div class="carousel-dots featured-carousel-dots" data-featured-carousel-dots role="group" aria-label="Choose featured designs"></div>
+    <section class="look-panels" data-panels aria-label="Our collections"></section>
+
+    <section class="showcase section-wrap home-featured" aria-label="Featured atelier designs">
+      <div class="home-featured-frame" data-home-featured-carousel data-section="bloom"></div>
+      <div class="home-featured-more"><a class="button" href="spring-bloom.html" data-home-href="sections.bloom.href"><span class="more-label" data-home-text="sections.bloom.label">Explore Spring Bloom</span> <span>↗</span></a></div>
+    </section>
+
+    <section class="collection section-wrap home-collection" aria-label="Atelier archive">
+      <div class="home-archive-frame" data-home-archive-carousel tabindex="0" aria-label="Swipe right to see the next design."></div>
+      <div class="home-featured-more home-archive-more"><a class="button" href="midnight-glow.html" data-home-href="sections.glow.href"><span class="more-label" data-home-text="sections.glow.label">Explore Midnight Glow</span> <span>↗</span></a></div>
+    </section>
+
+    <section class="showcase section-wrap home-featured" aria-label="Golden Harmattan designs">
+      <div class="home-featured-frame" data-home-featured-carousel data-section="harmattan" data-first="Occasion"></div>
+      <div class="home-featured-more"><a class="button" href="golden-harmattan.html" data-home-href="sections.harmattan.href"><span class="more-label" data-home-text="sections.harmattan.label">Explore Golden Harmattan</span> <span>↗</span></a></div>
+    </section>
+
+    <section class="ready-ship" aria-label="Ready to ship" data-home-bg="ready.video">
+      <div class="ready-ship-head">
+        <div><p class="eyebrow" data-home-text="ready.eyebrow">No waiting, just wear it</p><h2><span data-home-text="ready.title">Ready to</span> <em data-home-text="ready.titleAccent">ship.</em></h2><p data-home-text="ready.intro">Finished pieces from the atelier. Pick your favourite and add it to your bag.</p></div>
       </div>
-      <p class="accessory-carousel-hint">Swipe or scroll to explore featured designs <span>↔</span></p>
+      <div class="ready-ship-row" data-ready-ship tabindex="0"></div>
+      <div class="ready-ship-more"><a class="text-link" href="accessories.html" data-home-href="ready.moreHref"><span data-home-text="ready.moreLabel">View more</span> <span>→</span></a></div>
     </section>
 
-    <section class="collection section-wrap home-collection">
-      <div class="collection-toolbar"><div><p class="eyebrow">THE ATELIER ARCHIVE</p><h2>Our <em>collection.</em></h2></div></div>
-      <div class="work-grid work-grid-wide" data-collection="home-designs"></div>
-      <a class="text-link home-collection-link" href="women.html">Explore all designs <span>↗</span></a>
+    <section class="best-sellers" aria-label="Best sellers">
+      <div class="best-head"><p class="eyebrow" data-home-text="best.eyebrow">Loved by our clients</p><h2><span data-home-text="best.title">Best</span> <em data-home-text="best.titleAccent">sellers.</em></h2><p data-home-text="best.intro">The pieces everyone keeps coming back for.</p></div>
+      <div class="best-row" data-best-sellers tabindex="0" aria-label="Swipe to see best sellers"></div>
     </section>
 
-    <section class="worn-sparkle section-wrap">
-      <div class="section-heading"><div><p class="eyebrow" data-home-copy="wornEyebrow"></p><h2><span data-home-copy="wornTitle"></span><br><em data-home-copy="wornTitleAccent"></em></h2><p class="worn-intro" data-home-copy="wornIntro"></p></div><a class="text-link" data-home-link="wornLink" href="women.html"><span data-home-copy="wornLinkLabel"></span><span>↗</span></a></div>
+    <section class="worn-sparkle section-wrap" data-home-bg="wornSparkle.video">
+      <div class="section-heading"><div><p class="eyebrow" data-home-copy="wornEyebrow"></p><h2><span data-home-copy="wornTitle"></span><br><em data-home-copy="wornTitleAccent"></em></h2><p class="worn-intro" data-home-copy="wornIntro"></p></div></div>
       <div class="worn-carousel" data-worn-carousel role="region" aria-roledescription="carousel" aria-label="Worn in Sparkle looks">
         <div class="worn-grid" data-worn-sparkle role="list" aria-label="Looks worn by the Bukola Crystal community"></div>
         <div class="worn-carousel-controls">
@@ -71,15 +88,15 @@
       </div>
     </section>
 
-    <section class="pathway">
+    <section class="pathway" data-home-bg="pathway.video">
       <div class="pathway-inner">
-        <div class="pathway-copy"><p class="eyebrow">YOUR IDEA, BEAUTIFULLY REALISED</p><h2>Dream it.<br><em>We’ll make it.</em></h2><p>Bring us a feeling, a sketch, or that one picture you can’t stop thinking about. We’ll shape it into something that feels like you.</p><a class="button button-light" href="design.html">Start your custom design <span>↗</span></a></div>
+        <div class="pathway-copy"><p class="eyebrow" data-home-text="pathway.eyebrow">YOUR IDEA, BEAUTIFULLY REALISED</p><h2><span data-home-text="pathway.title">Dream it.</span><br><em data-home-text="pathway.titleAccent">We’ll make it.</em></h2><p data-home-text="pathway.intro">Bring us a feeling, a sketch, or that one picture you can’t stop thinking about. We’ll shape it into something that feels like you.</p><a class="button button-light" href="design.html" data-home-href="pathway.buttonHref"><span data-home-text="pathway.buttonLabel">Start your custom design</span> <span>↗</span></a></div>
         <div class="pathway-steps"><div><span>01</span><b>Tell us the story</b><small>Who it’s for, and what the moment means.</small></div><div><span>02</span><b>Let’s make a plan</b><small>We’ll chat through style, fabric and timing.</small></div><div><span>03</span><b>Come in for a fitting</b><small>We make the details feel just right.</small></div></div>
         <div class="pathway-star">✧</div>
       </div>
     </section>
 
-    <section class="quote-band"><span class="quote-gem">✧</span><p>“A dress is never just a dress.<br>It’s <em>how you feeel</em> when you walk in.”</p><span class="quote-credit">THE BUK<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#a2475d"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f4efe6" stroke-width="1"/></svg></span>LA CRYSTAL ATELIER PROMISE</span></section>
+    <section class="quote-band" data-home-bg="quote.video"><span class="quote-gem">✧</span><p><span data-home-text="quote.line">“A dress is never just a dress.</span><br><span data-home-text="quote.before">It’s</span> <em data-home-text="quote.accent">how you feeel</em> <span data-home-text="quote.after">when you walk in.”</span></p><span class="quote-credit">THE BUK<span class="diamond-o" role="img" aria-label="O"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M4 2h12l4 6-10 14L0 8z" fill="#a2475d"/><path d="M4 2 7 8h6l3-6M0 8h20M7 8l3 14 3-14" fill="none" stroke="#f4efe6" stroke-width="1"/></svg></span>LA CRYSTAL ATELIER PROMISE</span></section>
   </main>
   <footer id="site-footer"></footer>
   <div id="modal-root"></div>

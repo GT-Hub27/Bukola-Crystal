@@ -1,8 +1,11 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { fetchManualExchangeRates } from "../_shared/currency.ts";
 
+const siteOrigin = (Deno.env.get("SITE_URL") || "").replace(/\/+$/, "");
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  // Only the published site may call this from a browser. Set SITE_URL to the live origin.
+  "Access-Control-Allow-Origin": siteOrigin || "null",
+  "Vary": "Origin",
   "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
@@ -41,11 +44,18 @@ Deno.serve(async (request: Request) => {
     });
     const { data: userResult, error: userError } = await userClient.auth.getUser();
     const user = userResult.user;
-    if (userError || !user || !user.email || !user.email_confirmed_at) {
+    const guest = user?.is_anonymous === true;
+    if (userError || !user || (!guest && (!user.email || !user.email_confirmed_at))) {
       return response({ error: "Sign in with a confirmed email address before paying." }, 401);
     }
 
     const body = await request.json();
+    const email = guest ? String(body.email || "").trim().toLowerCase() : String(user.email);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return response({ error: "Enter a valid email address." }, 400);
+    }
+    const cardOnly = body.method === "card";
+    const googlePay = body.method === "googlepay";
     const provider = String(body.provider || "flutterwave").toLowerCase();
     if (provider === "wise") {
       return response({ error: "Wise payments are unavailable until Wise Platform access is configured." }, 400);
@@ -65,6 +75,8 @@ Deno.serve(async (request: Request) => {
       return response({ error: "Paystack checkout is currently available in NGN only." }, 400);
     }
 
+    let discountCode: string | null = null;
+    let discountPercent: number | null = null;
     let ngnPerCurrency = 1;
     let rateDate: string | null = null;
     if (currency !== "NGN") {
@@ -98,6 +110,13 @@ Deno.serve(async (request: Request) => {
       if (!["in_person", "video_call"].includes(mode)) {
         return response({ error: "Choose an in-person or video consultation." }, 400);
       }
+      const detailsText = JSON.stringify(requestData.details ?? {});
+      if (detailsText.length > 8000) {
+        return response({ error: "The consultation details are too long." }, 400);
+      }
+      if (requestData.preferred_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(requestData.preferred_date))) {
+        return response({ error: "Choose a valid preferred date." }, 400);
+      }
       customerName = requiredText(requestData.name, "Name", 120);
       customerPhone = requiredText(requestData.phone, "Phone", 40);
       const { data: feeSetting, error: feeError } = await admin.from("site_settings")
@@ -115,10 +134,10 @@ Deno.serve(async (request: Request) => {
         request_type: requestType,
         consultation_mode: mode,
         customer_name: customerName,
-        customer_email: user.email,
+        customer_email: email,
         phone: customerPhone,
         preferred_date: requestData.preferred_date || null,
-        preferred_time: requestData.preferred_time || null,
+        preferred_time: requestData.preferred_time ? String(requestData.preferred_time).slice(0, 40) : null,
         details: requestData.details && typeof requestData.details === "object" ? requestData.details : {},
         fee_ngn: amountNgn,
         payment_currency: currency,
@@ -137,7 +156,25 @@ Deno.serve(async (request: Request) => {
         .single();
       if (error) throw error;
       if (data.payment_status === "paid") return response({ error: "This order has already been paid." }, 409);
+      if (guest) {
+        const { error: emailError } = await admin.from("orders").update({ customer_email: email }).eq("id", orderId).eq("user_id", user.id);
+        if (emailError) throw emailError;
+      }
       amountNgn = Number(data.subtotal);
+      const code = String(body.discount_code || "").trim().toUpperCase();
+      if (code) {
+        // Set as a function secret, e.g. DISCOUNT_CODES="WELCOME10:10,FRIEND15:15" (percent off).
+        const match = String(Deno.env.get("DISCOUNT_CODES") || "").split(",")
+          .map((entry) => entry.trim().split(":"))
+          .find(([name]) => name?.toUpperCase() === code);
+        const percent = Number(match?.[1]);
+        if (!(percent > 0 && percent <= 90)) {
+          return response({ error: "That discount code isn’t valid. Remove it or try another." }, 400);
+        }
+        amountNgn = Number((amountNgn * (1 - percent / 100)).toFixed(2));
+        discountCode = code;
+        discountPercent = percent;
+      }
       customerName = data.customer_name;
       customerPhone = data.phone;
       paymentDescription = "Bukola Crystal Atelier order";
@@ -168,6 +205,8 @@ Deno.serve(async (request: Request) => {
         payment_currency: currency,
         payment_amount: amount,
         exchange_rate: ngnPerCurrency,
+        discount_code: discountCode,
+        discount_percent: discountPercent,
       }).eq("id", orderId).eq("user_id", user.id);
       if (error) throw error;
     } else if (consultationId) {
@@ -187,7 +226,8 @@ Deno.serve(async (request: Request) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          email: user.email,
+          email,
+          ...(cardOnly ? { channels: ["card"] } : {}),
           amount: String(Math.round(amount * 100)),
           currency,
           reference: txRef,
@@ -197,7 +237,8 @@ Deno.serve(async (request: Request) => {
       });
       const checkoutResult = await checkout.json();
       if (!checkout.ok || checkoutResult.status !== true || !checkoutResult.data?.authorization_url) {
-        checkoutError = checkoutResult.message || "Paystack could not start checkout.";
+        console.error("Paystack initialize failed:", checkoutResult.message);
+        checkoutError = "Paystack could not start checkout. Please try again or choose another payment method.";
       } else {
         checkoutUrl = checkoutResult.data.authorization_url;
       }
@@ -213,15 +254,16 @@ Deno.serve(async (request: Request) => {
           amount,
           currency,
           redirect_url: `${siteUrl.replace(/\/+$/, "")}/account.html?payment=returned`,
-          payment_options: currency === "NGN" ? "card,banktransfer,ussd" : "card",
-          customer: { email: user.email, name: customerName, phonenumber: customerPhone },
+          payment_options: googlePay ? "googlepay,card" : currency === "NGN" && !cardOnly ? "card,banktransfer,ussd" : "card",
+          customer: { email, name: customerName, phonenumber: customerPhone },
           customizations: { title: "Bukola Crystal Atelier", description: paymentDescription },
           meta: { type: kind, order_id: orderId, consultation_id: consultationId },
         }),
       });
       const checkoutResult = await checkout.json();
       if (!checkout.ok || checkoutResult.status !== "success" || !checkoutResult.data?.link) {
-        checkoutError = checkoutResult.message || "Flutterwave could not start checkout.";
+        console.error("Flutterwave initialize failed:", checkoutResult.message);
+        checkoutError = "Flutterwave could not start checkout. Please try again or choose another payment method.";
       } else {
         checkoutUrl = checkoutResult.data.link;
       }

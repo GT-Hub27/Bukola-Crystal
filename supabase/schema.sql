@@ -39,6 +39,9 @@ create table if not exists public.store_products (
   updated_at timestamptz not null default now()
 );
 
+alter table public.store_products add column if not exists quantity integer check (quantity is null or quantity >= 0);
+alter table public.store_products add column if not exists admin_quantity integer;
+
 create table if not exists public.cart_items (
   user_id uuid not null references auth.users (id) on delete cascade,
   product_id text not null references public.store_products (id) on delete cascade,
@@ -99,6 +102,10 @@ create table if not exists public.order_items (
   unit_price bigint not null check (unit_price >= 0),
   line_total bigint not null check (line_total >= 0)
 );
+
+alter table public.order_items add column if not exists size text;
+alter table public.orders add column if not exists discount_code text;
+alter table public.orders add column if not exists discount_percent numeric;
 
 create table if not exists public.order_status_history (
   id bigint generated always as identity primary key,
@@ -306,9 +313,10 @@ begin
     u.created_at
   from auth.users as u
   left join public.profiles as p on p.id = u.id
-  where not exists (
-    select 1 from public.admin_users as a where a.user_id = u.id
-  )
+  where not coalesce(u.is_anonymous, false)
+    and not exists (
+      select 1 from public.admin_users as a where a.user_id = u.id
+    )
   order by u.created_at desc;
 end;
 $$;
@@ -524,7 +532,7 @@ begin
       raise exception 'Invalid product fulfillment status.';
     end if;
 
-    insert into public.store_products (id, name, kind, price, sale_price, fulfillment_status, image, is_active, updated_at)
+    insert into public.store_products (id, name, kind, price, sale_price, fulfillment_status, image, is_active, quantity, admin_quantity, updated_at)
     values (
       v_item ->> 'id',
       v_item ->> 'name',
@@ -534,6 +542,8 @@ begin
       v_fulfillment_status,
       nullif(v_item ->> 'image', ''),
       true,
+      greatest(nullif(v_item ->> 'quantity', '')::integer, 0),
+      greatest(nullif(v_item ->> 'quantity', '')::integer, 0),
       now()
     )
     on conflict (id) do update
@@ -544,6 +554,11 @@ begin
         fulfillment_status = excluded.fulfillment_status,
         image = excluded.image,
         is_active = true,
+        quantity = case
+          when excluded.admin_quantity is distinct from public.store_products.admin_quantity then excluded.quantity
+          else public.store_products.quantity
+        end,
+        admin_quantity = excluded.admin_quantity,
         updated_at = now();
   end loop;
 end;
@@ -583,6 +598,16 @@ begin
     raise exception 'Your cart must contain between 1 and 50 products.';
   end if;
 
+  if (
+    select count(*) from public.orders
+    where user_id = auth.uid() and payment_status <> 'paid' and created_at > now() - interval '1 hour'
+  ) >= 10 then
+    raise exception 'Too many unpaid orders. Please complete or wait before starting another.';
+  end if;
+  if length(trim(p_customer_name)) > 120 or length(trim(p_phone)) > 40 or length(trim(p_shipping_address)) > 2000 then
+    raise exception 'Name, phone, or address is too long.';
+  end if;
+
   insert into public.orders (user_id, customer_name, customer_email, phone, shipping_address, subtotal)
   values (
     auth.uid(),
@@ -608,15 +633,18 @@ begin
     if not found then
       raise exception 'A product in your cart is no longer available.';
     end if;
+    if v_product.quantity is not null and v_product.quantity < v_quantity then
+      raise exception '% is sold out or has fewer than % left.', v_product.name, v_quantity;
+    end if;
 
     v_unit_price := coalesce(v_product.sale_price, v_product.price);
     v_subtotal := v_subtotal + (v_unit_price * v_quantity);
     insert into public.order_items (
-      order_id, product_id, product_name, product_kind, fulfillment_status, image, quantity, unit_price, line_total
+      order_id, product_id, product_name, product_kind, fulfillment_status, image, quantity, unit_price, line_total, size
     )
     values (
       v_order_id, v_product.id, v_product.name, v_product.kind, v_product.fulfillment_status, v_product.image,
-      v_quantity, v_unit_price, v_unit_price * v_quantity
+      v_quantity, v_unit_price, v_unit_price * v_quantity, nullif(left(trim(coalesce(v_item ->> 'size', '')), 300), '')
     );
   end loop;
 
@@ -683,6 +711,10 @@ begin
           status = case when status = 'placed' then 'payment_confirmed' else status end,
           updated_at = now()
       where id = v_order.id;
+      update public.store_products as product
+      set quantity = greatest(product.quantity - item.quantity, 0), updated_at = now()
+      from public.order_items as item
+      where item.order_id = v_order.id and item.product_id = product.id and product.quantity is not null;
     end if;
     delete from public.cart_items where user_id = v_attempt.user_id;
   elsif v_attempt.consultation_id is not null then

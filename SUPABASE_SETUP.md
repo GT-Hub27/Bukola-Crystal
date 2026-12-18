@@ -80,3 +80,31 @@ Customers can request cancellation from their online account. Requests made with
 In the product editor, accessories default to **Ready to ship** and designs default to **Made to order**. Admins can change this per product; the selected fulfilment label is shown on the storefront, in the bag, and in order details.
 
 Existing browser-only preview accounts and saved inspiration remain local to the device and do not migrate into Supabase. On the account page, selecting “Remember me” keeps the customer signed in on that device after the browser is closed. Leaving it unchecked limits the session to the current browser session.
+
+## Secure publishing (no GitHub token in the browser)
+
+1. Create a GitHub fine-grained token for **only** this repository with **Contents: read and write**, set to expire.
+2. Deploy the function and set its secrets:
+
+   ```text
+   supabase functions deploy publish-site
+   supabase secrets set GITHUB_TOKEN=github_pat_xxx GITHUB_REPO=GT-Hub27/Bukola-Crystal GITHUB_BRANCH=main
+   ```
+
+   `SITE_URL` must already be set (your live site address, no trailing slash).
+3. Open the admin page, sign in to the admin account, then choose **Use secure server publishing**. The function checks that you are in `admin_users`, and only lets the dashboard write `site-content.json` and files in `assets/`.
+4. Large videos: very big uploads may exceed the function's request limit. If one fails, upload a smaller file or use the token option for that publish.
+
+## Order and consultation emails
+
+Emails are queued in `notification_outbox`. The `send-notifications` function sends them through Resend.
+
+1. Create a Resend account, verify your sending domain, and create an API key.
+2. Deploy and set secrets:
+
+   ```text
+   supabase functions deploy send-notifications --no-verify-jwt
+   supabase secrets set RESEND_API_KEY=re_xxx EMAIL_FROM="Bukola Crystals <orders@yourdomain.com>" NOTIFY_SECRET=choose-a-long-random-string
+   ```
+3. In the Supabase dashboard open **Integrations → Database Webhooks**, create a webhook on table `notification_outbox`, event **Insert**, type **Supabase Edge Functions**, function `send-notifications`, and add the HTTP header `x-notify-secret` with the same value as `NOTIFY_SECRET`.
+4. Test with a small paid order. Rows that could not be sent are marked `failed` in `notification_outbox`.

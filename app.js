@@ -2,7 +2,7 @@
   "use strict";
 
   var CFG = window.CRYSTAL_CONFIG || {};
-  var keys = { customers: "crystal_customers", bookings: "crystal_bookings", events: "crystal_events", inspiration: "crystal_inspiration", captions: "crystal_captions", products: "crystal_products", story: "crystal_story", home: "crystal_home", accounts: "crystal_accounts", cart: "crystal_cart", rememberedEmail: "crystal_remembered_email" };
+  var keys = { collections: "crystal_collections", legal: "crystal_legal", customers: "crystal_customers", bookings: "crystal_bookings", events: "crystal_events", inspiration: "crystal_inspiration", captions: "crystal_captions", products: "crystal_products", story: "crystal_story", home: "crystal_home", accounts: "crystal_accounts", cart: "crystal_cart", rememberedEmail: "crystal_remembered_email" };
   var supabaseRememberKey = "crystal_remember_online_session";
   var currencyPreferenceKey = "crystal_display_currency";
   var supportedCurrencies = ["NGN", "EUR", "USD", "GBP"];
@@ -12,6 +12,9 @@
   var consultationFeeNgn = Number(CFG.consultationFeeNgn) || 15000;
   var consultationFeeError = "";
   var publishedContent = {};
+  var backendReady = null;
+  var backendDone = false;
+  var ratesFromCache = false;
   var publishedContentLoaded = false;
   var publishedContentError = "";
   var githubToken = "";
@@ -134,6 +137,7 @@
       intro: "",
       linkLabel: "Explore the collection",
       linkHref: "women.html",
+      video: "",
       looks: [
         { id: "atelier-muse", name: "The Atelier Muse", detail: "A custom look for her moment", image: "assets/admin-upload-mwx1va7o-xampu0.jpg", alt: "A custom Bukola Crystal occasion look" },
         { id: "celebration-muse", name: "The Celebration Muse", detail: "Made to move, made to remember", image: "assets/admin-upload-mwxun5a6-mpaptk.jpg", alt: "A colourful made-to-measure Bukola Crystal look" },
@@ -141,13 +145,25 @@
       ]
     }
   };
+  // Three displays of one collection, with a single button. The button link picks the collection.
+  homeDefaults.panelButton = { label: "Discover the collection", href: "midnight-glow.html" };
+  homeDefaults.panels = [1, 2, 3].map(function () { return { mode: "pictures", video: "", images: [] }; });
+  homeDefaults.sections = {
+    bloom: { label: "Explore Spring Bloom", href: "spring-bloom.html", media: [] },
+    glow: { label: "Explore Midnight Glow", href: "midnight-glow.html", media: [] },
+    harmattan: { label: "Explore Golden Harmattan", href: "golden-harmattan.html", media: [] }
+  };
+  homeDefaults.best = { eyebrow: "Loved by our clients", title: "Best", titleAccent: "sellers.", intro: "The pieces everyone keeps coming back for." };
+  homeDefaults.ready = { eyebrow: "No waiting, just wear it", title: "Ready to", titleAccent: "ship.", intro: "Finished pieces from the atelier. Pick your favourite and add it to your bag.", moreLabel: "View more", moreHref: "accessories.html", video: "" };
+  homeDefaults.pathway = { eyebrow: "YOUR IDEA, BEAUTIFULLY REALISED", title: "Dream it.", titleAccent: "We’ll make it.", intro: "Bring us a feeling, a sketch, or that one picture you can’t stop thinking about. We’ll shape it into something that feels like you.", buttonLabel: "Start your custom design", buttonHref: "design.html", video: "" };
+  homeDefaults.quote = { line: "“A dress is never just a dress.", before: "It’s", accent: "how you feeel", after: "when you walk in.”", video: "" };
   var accessoryPlaceholderImages = ["assets/img-1.jpg", "assets/img-1iu.jpg", "assets/img-2.jpg", "assets/img-3.jpg"];
   var $ = function (selector, root) { return (root || document).querySelector(selector); };
   var $$ = function (selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); };
 
   function read(key, fallback) {
     if (publishedContentLoaded) {
-      var contentKey = key === keys.products ? "products" : key === keys.story ? "story" : key === keys.home ? "home" : key === keys.captions ? "captions" : "";
+      var contentKey = key === keys.products ? "products" : key === keys.story ? "story" : key === keys.home ? "home" : key === keys.captions ? "captions" : key === keys.legal ? "legal" : key === keys.collections ? "collections" : "";
       if (contentKey && Object.prototype.hasOwnProperty.call(publishedContent, contentKey)) return publishedContent[contentKey];
     }
     try {
@@ -172,7 +188,7 @@
   }
   function loadPublishedContent() {
     var file = (CFG.github && CFG.github.contentFile) || "site-content.json";
-    return fetch(file, { cache: "no-store" }).then(function (response) {
+    return fetch(file, { cache: "no-cache" }).then(function (response) {
       if (!response.ok) throw new Error("Could not load shared site content (" + response.status + ").");
       return response.json();
     }).then(function (content) {
@@ -181,7 +197,38 @@
       publishedContentLoaded = true;
     });
   }
+  var serverPublishingToken = "__server__";
+  function readGitHubResponse(response) {
+    return response.text().then(function (text) {
+      var result = {};
+      if (text) {
+        try { result = JSON.parse(text); }
+        catch (error) { result = { message: text }; }
+      }
+      if (!response.ok) {
+        var failure = new Error(result.message || "GitHub rejected the request (" + response.status + ").");
+        failure.status = response.status;
+        throw failure;
+      }
+      return result;
+    });
+  }
+  function serverPublishRequest(method, path, body) {
+    if (!supabaseClient) return Promise.reject(new Error("Sign in to the admin account first."));
+    var marker = "/contents/";
+    var filePath = path.slice(path.indexOf(marker) + marker.length).split("?")[0].split("/").map(decodeURIComponent).join("/");
+    return supabaseClient.auth.getSession().then(function (result) {
+      var session = result && result.data && result.data.session;
+      if (!session) throw new Error("Sign in to the admin account first.");
+      return fetch(CFG.supabase.url.replace(/\/+$/, "") + "/functions/v1/publish-site", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: CFG.supabase.publishableKey, Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({ method: method, path: filePath, message: body && body.message, content: body && body.content, sha: body && body.sha })
+      });
+    }).then(readGitHubResponse);
+  }
   function githubApiRequest(method, path, body) {
+    if (githubToken === serverPublishingToken) return serverPublishRequest(method, path, body);
     var headers = {
       Accept: "application/vnd.github+json",
       Authorization: "Bearer " + githubToken,
@@ -193,21 +240,7 @@
       headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
     }
-    return fetch(path, options).then(function (response) {
-      return response.text().then(function (text) {
-        var result = {};
-        if (text) {
-          try { result = JSON.parse(text); }
-          catch (error) { result = { message: text }; }
-        }
-        if (!response.ok) {
-          var failure = new Error(result.message || "GitHub rejected the request (" + response.status + ").");
-          failure.status = response.status;
-          throw failure;
-        }
-        return result;
-      });
-    });
+    return fetch(path, options).then(readGitHubResponse);
   }
   function getGitHubFile(path) {
     var branch = (CFG.github && CFG.github.branch) || "main";
@@ -403,7 +436,9 @@
       products: { works: works, accessories: accessories },
       story: getStoryContent(),
       home: getHomeContent(),
-      captions: read(keys.captions, {})
+      captions: read(keys.captions, {}),
+      legal: getLegalContent(),
+      collections: getCollections()
     };
     Object.keys(changes).forEach(function (key) { content[key] = changes[key]; });
     var file = (CFG.github && CFG.github.contentFile) || "site-content.json";
@@ -420,6 +455,8 @@
         if (storedContent.story) write(keys.story, storedContent.story);
         if (storedContent.home) write(keys.home, storedContent.home);
         if (storedContent.captions) write(keys.captions, storedContent.captions);
+        if (storedContent.legal) write(keys.legal, storedContent.legal);
+        if (storedContent.collections) write(keys.collections, storedContent.collections);
         applyHomeContent();
         return storedContent;
       });
@@ -467,9 +504,14 @@
   }
   function setupGitHubPublisher(root) {
     var github = CFG.github || {};
-    root.insertAdjacentHTML("afterbegin", '<section class="admin-panel github-publisher"><p class="eyebrow">LIVE STOREFRONT PUBLISHING</p><h2>Connect to GitHub</h2><p class="catalog-help">Enter a fine-grained token with <b>Contents: read and write</b> access to ' + escapeHtml((github.owner || "") + "/" + (github.repository || "")) + ' on <b>' + escapeHtml(github.branch || "main") + '</b> to access the dashboard and publish changes. The token stays in this tab’s memory and is cleared when you disconnect or close the page; it is never saved to the site.</p><p class="admin-note">GitHub Pages cannot provide server-side authentication. Anyone with this token can publish to the repository, so use a narrowly scoped token only on a trusted device.</p><form id="github-publisher-form" class="product-form"><label>Fine-grained GitHub token<input name="token" type="password" autocomplete="new-password" spellcheck="false" required></label><div class="product-form-actions"><button class="button" type="submit">Connect <span>↗</span></button><button class="admin-btn" id="github-disconnect" type="button" hidden>Disconnect</button><span id="github-publish-status" aria-live="polite">' + escapeHtml(publishedContentError || "Dashboard locked. Connect GitHub to continue.") + '</span></div></form></section>');
+    root.insertAdjacentHTML("afterbegin", '<section class="admin-panel github-publisher"><p class="eyebrow">LIVE STOREFRONT PUBLISHING</p><h2>Connect to GitHub</h2><p class="catalog-help">Enter a fine-grained token with <b>Contents: read and write</b> access to ' + escapeHtml((github.owner || "") + "/" + (github.repository || "")) + ' on <b>' + escapeHtml(github.branch || "main") + '</b> to access the dashboard and publish changes. The token stays in this tab’s memory and is cleared when you disconnect or close the page; it is never saved to the site.</p><p class="catalog-help"><b>Recommended:</b> once the publishing function is set up on your Supabase project, sign in to the admin account and choose “Use secure server publishing”. No token is needed in the browser.</p><p class="admin-note">GitHub Pages cannot provide server-side authentication. Anyone with this token can publish to the repository, so use a narrowly scoped token only on a trusted device.</p><form id="github-publisher-form" class="product-form"><label>Fine-grained GitHub token<input name="token" type="password" autocomplete="new-password" spellcheck="false" required></label><div class="product-form-actions"><button class="admin-btn" id="github-server" type="button">Use secure server publishing</button><button class="button" type="submit">Connect <span>↗</span></button><button class="admin-btn" id="github-disconnect" type="button" hidden>Disconnect</button><span id="github-publish-status" aria-live="polite">' + escapeHtml(publishedContentError || "Dashboard locked. Connect GitHub to continue.") + '</span></div></form></section>');
     var form = $("#github-publisher-form", root);
     var disconnect = $("#github-disconnect", root);
+    var serverButton = $("#github-server", root);
+    serverButton.addEventListener("click", function () {
+      form.elements.token.value = serverPublishingToken;
+      form.requestSubmit();
+    });
     var connectButton = $('button[type="submit"]', form);
     form.addEventListener("submit", function (event) {
       event.preventDefault();
@@ -481,7 +523,7 @@
       setGitHubStatus("Checking repository access…");
       getGitHubFile(github.contentFile || "site-content.json").then(function (file) {
         installPublishedContent(parseGitHubContentFile(file));
-        renderCollection();
+    renderCollection();
         applyHomeContent();
         applyStoryContent();
         refreshAdmin();
@@ -604,14 +646,11 @@
     return found;
   }
   function getAccounts() { return read(keys.accounts, []); }
-  function currentAccount() {
-    var email = sessionStorage.getItem("crystal_current_email") || localStorage.getItem(keys.rememberedEmail) || "";
-    return getAccounts().find(function (account) { return account.email === email; }) || null;
-  }
+  function currentAccount() { return null; }
   function currentInspiration() {
     if (supabaseUser) return supabaseSavedIds.slice();
-    var account = currentAccount();
-    return account ? (Array.isArray(account.inspiration) ? account.inspiration : []) : [];
+    var list = read("crystal_guest_saved", []);
+    return Array.isArray(list) ? list : [];
   }
   function wornLookInspirationId(look) { return "worn-look-" + look.id; }
   function savedInspirationItems(ids) {
@@ -723,13 +762,14 @@
         if (currency !== "NGN" && Number.isFinite(rate) && rate > 0) exchangeRates[currency] = rate;
       });
       if (selectedCurrency !== "NGN" && !exchangeRates[selectedCurrency]) selectedCurrency = "NGN";
+      write("crystal_rates", { at: Date.now(), rates: exchangeRates });
       exchangeRateError = data.missing && data.missing.length
         ? "The studio has not entered today's rate for " + data.missing.join(", ") + "."
         : "";
       return true;
     }).catch(function (error) {
       exchangeRateError = error.message || "Studio-managed exchange rates are unavailable.";
-      selectedCurrency = "NGN";
+      if (!ratesFromCache) selectedCurrency = "NGN";
       console.error("Could not load studio exchange rates:", error);
       return false;
     });
@@ -762,9 +802,24 @@
       maximumFractionDigits: code === "NGN" ? 0 : 2
     }).format(Number(value));
   }
+  function termsLineMarkup() {
+    var content = getLegalContent();
+    var line = escapeHtml(content.notices.agreement);
+    ["terms", "privacy", "shipping"].forEach(function (name) {
+      line = line.split("{" + name + "}").join('<a href="legal.html#' + name + '" target="_blank" rel="noopener">' + escapeHtml(content[name].title) + '</a>');
+    });
+    return '<p class="terms-line">' + line + "</p>";
+  }
   function paymentMethodsMarkup() {
     var paystackUnavailable = selectedCurrency !== "NGN";
-    return '<fieldset class="payment-methods"><legend>Choose payment method</legend><label class="payment-method"><input type="radio" name="paymentProvider" value="flutterwave" checked><span><b>Flutterwave</b><small>Secure online checkout</small></span></label><label class="payment-method' + (paystackUnavailable ? " is-unavailable" : "") + '"><input type="radio" name="paymentProvider" value="paystack"' + (paystackUnavailable ? " disabled" : "") + '><span><b>Paystack</b><small>' + (paystackUnavailable ? "Available for NGN checkout only" : "Secure NGN checkout") + '</small></span></label><label class="payment-method is-unavailable"><input type="radio" name="paymentProvider" value="wise" disabled><span><b>Wise</b><small>Unavailable until Wise Platform is connected</small></span></label></fieldset>';
+    var cardIcon = '<svg class="pay-card-icon" viewBox="0 0 36 24" aria-hidden="true"><rect x="1" y="1" width="34" height="22" rx="3" fill="#d9d5d2"/><rect x="1" y="5" width="34" height="5" fill="#5d5557"/><rect x="5" y="15" width="10" height="3" fill="#fff"/></svg>';
+    function option(value, name, note, extra) {
+      return '<label class="payment-method' + (value === "paystack" && paystackUnavailable ? " is-unavailable" : "") + '"><input type="radio" name="paymentProvider" value="' + value + '"' + (extra || "") + '>' + (value === "card" ? cardIcon : '<span class="pay-wordmark" aria-hidden="true">✧</span>') + '<span><b>' + name + '</b><small>' + note + '</small></span></label>';
+    }
+    return '<fieldset class="payment-methods"><legend>Payment</legend><p class="payment-sub">All transactions are secure and encrypted.</p>' + option("card", "Credit card", "Visa · Mastercard · Verve", " checked") + option("flutterwave", "Flutterwave", "Card, bank transfer or USSD") + option("paystack", "Paystack", paystackUnavailable ? "NGN only" : "Secure NGN checkout", paystackUnavailable ? " disabled" : "") + '<p class="card-entry-note">🔒 When you tap Pay now, a secure payment window asks for your <b>card number, expiry date, security code and name on card</b>.</p></fieldset>' + termsLineMarkup();
+  }
+  function paymentChoice(value) {
+    return value === "card" ? { provider: "flutterwave", method: "card" } : { provider: value === "paystack" ? "paystack" : "flutterwave" };
   }
   function caption(item, field) {
     var captions = read(keys.captions, {});
@@ -782,25 +837,170 @@
     return '<div class="currency-widget" id="currency-widget"><button class="currency-toggle" id="currency-toggle" type="button" aria-label="Choose pricing currency; currently ' + selectedCurrency + '" aria-controls="currency-menu" aria-expanded="false" title="Pricing currency: ' + selectedCurrency + '"><span class="currency-toggle-code">' + selectedCurrency + '</span></button><div class="currency-menu" id="currency-menu" role="group" aria-label="Pricing currency options" hidden><p class="currency-menu-title">Prices shown in</p>' + options + (hasUnavailableCurrencies ? '<p class="currency-menu-note">' + escapeHtml(exchangeRateError || "Today’s studio rates have not been set for all currencies.") + '</p>' : "") + '</div></div>';
   }
 
+  var builtInCollections = [
+    { slug: "spring-bloom", name: "Spring Bloom", category: "Celebration", description: "Playful, joyful looks made for celebrating." },
+    { slug: "midnight-glow", name: "Midnight Glow", category: "Evening", description: "Evening pieces with a little sparkle after dark." },
+    { slug: "golden-harmattan", name: "Golden Harmattan", category: "Occasion", description: "Warm, graceful looks for the occasions you’ll remember." }
+  ];
+  var collectionThemes = getCollections();
+  function getCollections() {
+    var stored = keys && publishedContent ? read(keys.collections, []) : [];
+    stored = Array.isArray(stored) ? stored.filter(function (entry) { return entry && /^[a-z0-9-]+$/.test(entry.slug) && typeof entry.name === "string" && entry.name; }) : [];
+    function complete(entry, builtIn) {
+      return { slug: entry.slug, name: entry.name, category: (builtIn && builtIn.category) || entry.category || entry.name, description: typeof entry.description === "string" ? entry.description : "", page: builtIn ? entry.slug + ".html" : "collection.html?c=" + entry.slug, builtIn: !!builtIn };
+    }
+    var list = builtInCollections.map(function (builtIn) {
+      var saved = stored.filter(function (entry) { return entry.slug === builtIn.slug; })[0];
+      return complete(saved || builtIn, builtIn);
+    });
+    stored.forEach(function (entry) {
+      if (!builtInCollections.some(function (builtIn) { return builtIn.slug === entry.slug; })) list.push(complete(entry, null));
+    });
+    return list;
+  }
+  function currentCollection() {
+    var slug = document.body.dataset.theme || new URLSearchParams(location.search).get("c");
+    return collectionThemes.filter(function (theme) { return theme.slug === slug; })[0];
+  }
+  function applyCollectionHeading() {
+    var theme = currentCollection();
+    var title = $("[data-collection-title]") || (document.body.dataset.theme ? $(".page-hero h1") : null);
+    if (!title) return;
+    if (!theme) { title.textContent = "Our collection"; return; }
+    var words = theme.name.split(" ");
+    title.innerHTML = words.length > 1 ? escapeHtml(words.slice(0, -1).join(" ")) + " <em>" + escapeHtml(words[words.length - 1]) + ".</em>" : "<em>" + escapeHtml(theme.name) + ".</em>";
+    var text = $("[data-collection-description]") || title.nextElementSibling;
+    if (text) text.textContent = theme.description;
+    document.title = theme.name + " | " + brand();
+  }
+  function renderCollectionsEditor() {
+    var host = $("#admin-collections");
+    if (!host) return;
+    function row(theme) {
+      return '<div class="home-admin-panel-editor" data-collection-row="' + escapeHtml(theme.slug) + '"><div class="story-admin-fields"><label class="story-admin-field">Collection name<input data-collection-name value="' + escapeHtml(theme.name) + '" maxlength="40" required></label><label class="story-admin-field">Short description<input data-collection-text value="' + escapeHtml(theme.description) + '" maxlength="200"></label></div>' + (theme.page ? '<p class="catalog-help">Page: <a href="' + escapeHtml(theme.page) + '">' + escapeHtml(theme.page) + '</a></p>' : "") + (theme.builtIn ? "" : '<button class="admin-btn" type="button" data-collection-delete>Remove collection</button>') + '</div>';
+    }
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">YOUR COLLECTIONS</p><h2>Name and add collections</h2><p class="catalog-help">Rename a collection, or add a new one. It appears in the menu with its own page. Then pick it as the collection for a piece in the Products tab. To feature it on the homepage, paste its page address into a homepage button link.</p><form id="collections-form" class="story-admin-form"><div data-collection-rows>' + collectionThemes.map(row).join("") + '</div><button class="admin-btn" type="button" data-collection-add>Add a collection</button><div class="product-form-actions"><button class="button" type="submit">Publish collections <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+    var form = $("#collections-form", host);
+    var message = $(".home-save-message", form);
+    form.addEventListener("click", function (event) {
+      if (event.target.closest("[data-collection-add]")) {
+        $("[data-collection-rows]", form).insertAdjacentHTML("beforeend", row({ slug: "", name: "", description: "", builtIn: false }));
+        $("[data-collection-rows]", form).lastElementChild.querySelector("input").focus();
+      }
+      var remove = event.target.closest("[data-collection-delete]");
+      if (remove) remove.closest("[data-collection-row]").remove();
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!githubToken) { message.textContent = "Connect GitHub above before publishing collections."; return; }
+      var taken = builtInCollections.map(function (entry) { return entry.slug; });
+      var names = [], problem = "";
+      var updated = $$("[data-collection-row]", form).map(function (element) {
+        var name = $("[data-collection-name]", element).value.trim();
+        var slug = element.dataset.collectionRow;
+        var previous = collectionThemes.filter(function (theme) { return theme.slug === slug; })[0];
+        if (names.indexOf(name.toLowerCase()) !== -1) problem = "Two collections have the same name.";
+        names.push(name.toLowerCase());
+        if (!slug) {
+          var base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "collection";
+          slug = base;
+          var n = 2;
+          while (taken.indexOf(slug) !== -1 || collectionThemes.some(function (theme) { return theme.slug === slug; })) slug = base + "-" + n++;
+          taken.push(slug);
+        }
+        return { slug: slug, name: name, category: previous ? previous.category : slug, description: $("[data-collection-text]", element).value.trim() };
+      }).filter(function (entry) { return entry.name; });
+      if (problem) { message.textContent = problem; return; }
+      message.textContent = "Publishing collections to GitHub…";
+      publishSiteContent({ collections: updated }).then(function () {
+        collectionThemes = getCollections();
+        renderCollectionsEditor();
+        renderCatalogEditor();
+        renderHomeEditor();
+        $(".home-save-message", host).textContent = "Published. The site will update after GitHub Pages finishes deploying.";
+        setGitHubStatus("Collection changes committed. GitHub Pages deployment is in progress.");
+      }).catch(function (error) {
+        message.textContent = "We couldn’t publish the collections: " + error.message;
+      });
+    });
+  }
+
+  var slideInterval = 3000;
+
+  function searchEntries() {
+    function product(item, isAccessory) {
+      return {
+        id: item.id, accessory: isAccessory, name: item.name, image: isVideoSource(item.image) ? "" : item.image,
+        note: (isAccessory ? "Accessory" : "Collection") + (item.category ? " · " + item.category : "") + (hasProductPrice(item) ? " · " + formatPrice(effectiveProductPrice(item)) : ""),
+        text: [item.name, item.category, caption(item, "tagline"), caption(item, "recipient"), item.description, isAccessory ? "accessory accessories" : "dress gown outfit collection"].join(" ")
+      };
+    }
+    var pages = collectionThemes.map(function (theme) { return [theme.name, theme.page, theme.category + " collection " + theme.description]; }).concat([["Book a fitting", "book.html", "appointment consultation"], ["Custom design", "design.html", "bespoke made to measure"], ["Our story", "story.html", "about atelier"], ["Shipping & returns", "legal.html#shipping", "delivery refund exchange"], ["Privacy policy", "legal.html#privacy", "data"], ["Terms & conditions", "legal.html#terms", "legal"]]);
+    return works.map(function (item) { return product(item, false); }).concat(accessories.map(function (item) { return product(item, true); }), pages.map(function (page) { return { name: page[0], href: page[1], note: "Page", text: page[0] + " " + page[2] }; }));
+  }
+  function openSearch() {
+    if ($("#site-search")) return;
+    var overlay = document.createElement("div");
+    overlay.id = "site-search";
+    overlay.innerHTML = '<section role="dialog" aria-modal="true" aria-label="Search the site"><div class="search-bar"><input type="search" placeholder="Search dresses, accessories, pages…" aria-label="Search" autocomplete="off"><button type="button" aria-label="Close search">×</button></div><p class="search-status" aria-live="polite"></p><ul></ul></section>';
+    document.body.appendChild(overlay);
+    var input = $("input", overlay), list = $("ul", overlay), status = $(".search-status", overlay);
+    var entries = searchEntries(), found = [];
+    function close() { overlay.remove(); document.removeEventListener("keydown", onKey); }
+    function onKey(event) { if (event.key === "Escape") close(); }
+    function choose(entry) {
+      close();
+      if (entry.href) window.location.href = entry.href;
+      else openItem(entry.id, entry.accessory);
+    }
+    function render() {
+      var words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      found = entries.filter(function (entry) {
+        var text = String(entry.text).toLowerCase();
+        return words.every(function (word) { return text.indexOf(word) !== -1; });
+      }).slice(0, words.length ? 20 : 6);
+      status.textContent = !words.length ? "Popular right now" : found.length ? "" : "Nothing matches “" + input.value.trim() + "”.";
+      list.innerHTML = found.map(function (entry, i) {
+        return '<li><button type="button" data-result="' + i + '">' + (entry.image ? '<img src="' + escapeHtml(entry.image) + '" alt="">' : '<span aria-hidden="true">✧</span>') + '<span><b>' + escapeHtml(entry.name) + '</b><small>' + escapeHtml(entry.note) + '</small></span></button></li>';
+      }).join("");
+    }
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", function (event) { if (event.key === "Enter" && found.length) { event.preventDefault(); choose(found[0]); } });
+    overlay.addEventListener("click", function (event) {
+      var result = event.target.closest("[data-result]");
+      if (result) choose(found[Number(result.dataset.result)]);
+      else if (event.target === overlay || event.target.closest(".search-bar button")) close();
+    });
+    document.addEventListener("keydown", onKey);
+    render();
+    input.focus();
+  }
   function header() {
     var current = document.body.dataset.page || "";
     var links = [
       ["index.html", "Home", "home"], ["women.html", "Collection", "women"], ["accessories.html", "Accessories", "accessories"],
-      ["design.html", "Custom design", "design"], ["story.html", "Our story", "story"], ["book.html", "Book a fitting", "book"],
-      ["account.html", "My inspiration", "account"],
-      ["account.html#cart-section", 'My bag <span class="nav-cart-count">' + cartItemCount(currentCartRows()) + "</span>", "cart"]
+      ["design.html", "Custom design", "design"], ["story.html", "Our story", "story"],
+      ["account.html", "My inspiration", "account"]
     ];
     var signedIn = !!(supabaseUser || currentAccount());
+    var submenus = {
+      women: [["women.html", "All pieces"]].concat(collectionThemes.map(function (theme) { return [theme.page, escapeHtml(theme.name)]; })),
+      design: [["design.html", "Start your design"], ["book.html", "Book a fitting"]]
+    };
     var navLinks = links.map(function (link) {
-      var active = current === link[2] || (link[2] === "cart" && current === "account");
+      var active = (link[2] === "design" && current === "book") || current === link[2] || (link[2] === "cart" && current === "account");
       var isCartLink = link[2] === "cart";
       var classes = (active ? "active " : "") + (isCartLink ? "nav-cart-link" : "");
-      return '<a href="' + link[0] + '"' + (classes ? ' class="' + classes.trim() + '"' : "") + (isCartLink && !signedIn ? " hidden" : "") + ">" + link[1] + "</a>";
+      var anchor = '<a href="' + link[0] + '"' + (classes ? ' class="' + classes.trim() + '"' : "") + (isCartLink && !signedIn ? " hidden" : "") + ">" + link[1] + "</a>";
+      var items = submenus[link[2]];
+      if (!items) return anchor;
+      return '<div class="nav-group">' + anchor + '<div class="nav-sub">' + items.map(function (item) { return '<a href="' + item[0] + '">' + item[1] + "</a>"; }).join("") + "</div></div>";
     }).join("");
     var logo = '<a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a>';
     var host = $("#site-header");
     if (!host) return;
-    host.innerHTML = '<div class="nav-wrap">' + logo + '<nav class="main-nav" aria-label="Main navigation">' + navLinks + '</nav><div class="nav-actions"><a class="nav-signup" href="signup.html">A note from us ✧</a><button class="nav-menu" type="button" aria-label="Open menu" aria-expanded="false">☰</button></div></div><nav class="mobile-nav" aria-label="Mobile navigation">' + navLinks + '<a href="signup.html">Sign up for atelier notes</a></nav>';
+    host.innerHTML = '<div class="nav-wrap">' + logo + '<nav class="main-nav" aria-label="Main navigation">' + navLinks + '</nav><div class="nav-actions"><button class="nav-search" type="button" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button><a class="nav-bag" href="account.html#cart-section" aria-label="My bag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="nav-cart-count">' + cartItemCount(currentCartRows()) + '</span></a><a class="nav-signup" href="signup.html">A note from us ✧</a><button class="nav-menu" type="button" aria-label="Open menu" aria-expanded="false">☰</button></div></div><nav class="mobile-nav" aria-label="Mobile navigation">' + navLinks + '<a href="signup.html">Sign up for atelier notes</a>' + legalSections.slice().reverse().map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</nav>';
+    $(".nav-search", host).addEventListener("click", openSearch);
     var existingCurrencyWidget = $("#currency-widget");
     if (existingCurrencyWidget) existingCurrencyWidget.remove();
     var currencyContainer = document.createElement("div");
@@ -855,8 +1055,35 @@
       menu.textContent = open ? "×" : "☰";
     });
     var mobileNav = $(".mobile-nav", host);
+    var groups = $$(".nav-group", host);
+    function closeGroups(except) {
+      groups.forEach(function (group) {
+        if (group === except) return;
+        group.classList.remove("open");
+        group.firstElementChild.setAttribute("aria-expanded", "false");
+      });
+    }
+    groups.forEach(function (group) {
+      var trigger = group.firstElementChild;
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.addEventListener("click", function (event) {
+        event.preventDefault();
+        closeGroups(group);
+        trigger.setAttribute("aria-expanded", String(group.classList.toggle("open")));
+      });
+    });
+    $$(".nav-sub a", host).forEach(function (link) {
+      link.addEventListener("click", function () { closeGroups(); });
+    });
+    document.addEventListener("click", function (event) {
+      if (!event.target.closest(".nav-group")) closeGroups();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeGroups();
+    });
     $$("a", mobileNav).forEach(function (link) {
       link.addEventListener("click", function () {
+        if (link.hasAttribute("aria-expanded")) return;
         mobileNav.classList.remove("open");
         menu.setAttribute("aria-expanded", "false");
         menu.setAttribute("aria-label", "Open menu");
@@ -868,7 +1095,7 @@
     var host = $("#site-footer");
     if (!host) return;
     var instagram = CFG.instagram || "https://www.instagram.com/";
-    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a></div><div class="footer-column"><b>Let’s talk</b><a href="book.html">Book a fitting</a><a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email the atelier</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
+    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a></div><div class="footer-column"><b>Let’s talk</b><a href="book.html">Book a fitting</a><a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email the atelier</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div><div class="footer-column"><b>Legal</b>' + legalSections.map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
   }
 
   function accessoryArtwork(item) {
@@ -921,12 +1148,53 @@
       return total + (item && hasProductPrice(item) ? effectiveProductPrice(item) * Number(row.quantity || 0) : 0);
     }, 0);
   }
+  function renderMiniBag() {
+    var panel = $("#mini-bag");
+    if (!panel) return;
+    var rows = currentCartRows();
+    var items = rows.map(function (row) {
+      var item = productById(row.product_id);
+      if (!item) return "";
+      var id = escapeHtml(row.product_id);
+      return '<li>' + (item.image ? '<img src="' + escapeHtml(item.image) + '" alt="">' : "") + '<span>' + escapeHtml(item.name) + sizeMarkup(row.product_id) + '<span class="mini-qty"><button type="button" data-cart-change="-1" data-cart-product="' + id + '" aria-label="Reduce quantity">−</button><em>' + Number(row.quantity) + '</em><button type="button" data-cart-change="1" data-cart-product="' + id + '" aria-label="Increase quantity">+</button><button type="button" class="mini-delete" data-cart-remove="' + id + '">Delete</button></span></span><b>' + formatPrice(effectiveProductPrice(item) * Number(row.quantity)) + '</b></li>';
+    }).join("");
+    panel.innerHTML = '<div class="mini-bag-head"><b>Your bag (' + cartItemCount(rows) + ')</b><button type="button" class="mini-bag-close" aria-label="Close">×</button></div>' + (rows.length ? '<ul>' + items + '</ul><div class="discount-row"><input type="text" class="mini-code" placeholder="Discount code" aria-label="Discount code" maxlength="40" value="' + escapeHtml(read("crystal_discount_code", "") || "") + '"><button type="button" class="mini-apply">Apply</button></div><small class="discount-note" aria-live="polite">' + (read("crystal_discount_code", "") ? "Code is checked and applied when you pay." : "") + '</small><p><span>Shipping &amp; duties</span><span>' + notice("shippingLabel") + '</span></p><p class="mini-bag-total"><span>Total</span><span>' + formatPrice(cartSubtotal(rows)) + '</span></p><a class="mini-bag-checkout" href="account.html#cart-section">Check out &amp; pay</a>' : '<p>Your bag is empty.</p>');
+  }
+  function setupMiniBag() {
+    function close() { var panel = $("#mini-bag"); if (panel) panel.remove(); }
+    document.addEventListener("click", function (event) {
+      var apply = event.target.closest(".mini-apply");
+      if (apply) {
+        var box = $(".mini-code");
+        var code = box.value.trim().toUpperCase();
+        write("crystal_discount_code", code);
+        renderMiniBag();
+        var checkoutCode = $("#discount-code");
+        if (checkoutCode) { checkoutCode.value = code; $("#discount-apply").click(); }
+        return;
+      }
+      var icon = event.target.closest(".nav-bag");
+      var panel = $("#mini-bag");
+      if (icon) {
+        event.preventDefault();
+        if (panel) { close(); return; }
+        panel = document.createElement("div");
+        panel.id = "mini-bag";
+        panel.setAttribute("role", "dialog");
+        panel.setAttribute("aria-label", "Your bag");
+        document.body.appendChild(panel);
+        renderMiniBag();
+        return;
+      }
+      if (panel && (event.target.closest(".mini-bag-close, .mini-bag-checkout") || event.composedPath().indexOf(panel) === -1)) close();
+    }, true);
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape") close(); });
+  }
   function updateCartBadge() {
+    renderMiniBag();
     var count = cartItemCount(currentCartRows());
     $$(".nav-cart-count").forEach(function (badge) { badge.textContent = String(count); });
     $$(".account-cart-count").forEach(function (badge) { badge.textContent = String(count); });
-    var signedIn = !!(supabaseUser || currentAccount());
-    $$(".nav-cart-link").forEach(function (link) { link.hidden = !signedIn; });
   }
   function cartButtonMarkup(item) {
     if (!hasProductPrice(item)) return '<span class="cart-unavailable">Add a price before ordering</span>';
@@ -953,10 +1221,6 @@
     var item = productById(id);
     if (!item || !hasProductPrice(item)) {
       showCartFeedback("This piece needs a price before it can be ordered.");
-      return Promise.resolve();
-    }
-    if (!supabaseUser && !currentAccount()) {
-      showCartAuthPrompt();
       return Promise.resolve();
     }
     var rows = currentCartRows().slice();
@@ -1017,6 +1281,7 @@
       save = Promise.resolve();
     }
     return save.then(function () {
+      if (quantity < 1) setSize(id, "");
       updateCartBadge();
       if (document.body.dataset.page === "account") renderAccount();
     });
@@ -1047,10 +1312,11 @@
       var image = item && item.image
         ? '<img class="account-cart-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(label) + '" loading="lazy">'
         : '<span class="account-cart-image account-cart-image-empty" aria-hidden="true"></span>';
-      return '<article class="account-cart-row"><div class="account-cart-product">' + image + '<div class="account-cart-product-details"><b>' + escapeHtml(label) + '</b><span>' + escapeHtml(unitPrice) + ' each</span>' + (item ? '<small class="fulfillment-label fulfillment-' + productFulfillmentStatus(item, accessories.indexOf(item) !== -1) + '">' + productFulfillmentLabel(item, accessories.indexOf(item) !== -1) + '</small>' : "") + '</div></div><div class="cart-quantity-control"><button type="button" data-cart-change="-1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Decrease quantity">−</button><span>' + Number(row.quantity) + '</span><button type="button" data-cart-change="1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Increase quantity">+</button></div><button class="cart-remove" type="button" data-cart-remove="' + escapeHtml(row.product_id) + '">Remove</button></article>';
+      return '<article class="account-cart-row"><div class="account-cart-product">' + image + '<div class="account-cart-product-details"><b>' + escapeHtml(label) + '</b>' + sizeMarkup(row.product_id) + '<span>' + escapeHtml(unitPrice) + ' each</span>' + (item ? '<small class="fulfillment-label fulfillment-' + productFulfillmentStatus(item, accessories.indexOf(item) !== -1) + '">' + productFulfillmentLabel(item, accessories.indexOf(item) !== -1) + '</small>' : "") + '</div></div><div class="cart-quantity-control"><button type="button" data-cart-change="-1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Decrease quantity">−</button><span>' + Number(row.quantity) + '</span><button type="button" data-cart-change="1" data-cart-product="' + escapeHtml(row.product_id) + '" aria-label="Increase quantity">+</button></div><button class="cart-remove" type="button" data-cart-remove="' + escapeHtml(row.product_id) + '">Remove</button></article>';
     }).join("") + '</div><div class="account-cart-total"><span>Subtotal</span><b>' + formatPrice(cartSubtotal(rows)) + '</b></div>';
   }
   function setupCommerceEvents() {
+    setupMiniBag();
     document.addEventListener("click", function (event) {
       var addButton = event.target.closest("[data-cart-add]");
       if (addButton) {
@@ -1114,28 +1380,115 @@
     var picture = isAccessory && !item.image ? accessoryArtwork(item) : '<img src="' + escapeHtml(item.image || "") + '" alt="' + escapeHtml(item.name + (isAccessory ? " accessory" : " custom occasionwear")) + '" loading="lazy">';
     var sale = salePrice(item) !== null;
     var promo = item.isNew ? (sale ? "NEW · ON SALE" : "NEW") : (sale ? "ON SALE" : "");
+    var gallery = (item.images || []).filter(Boolean);
+    if (gallery.length > 1 && /^(women|accessories)$/.test(document.body.dataset.page || "")) {
+      picture = '<div class="card-gallery">' + gallery.map(function (source, index) {
+        return '<img src="' + escapeHtml(source) + '" alt="' + escapeHtml(item.name + " view " + (index + 1)) + '" loading="lazy" draggable="false">';
+      }).join("") + '</div><span class="card-gallery-dots" aria-hidden="true">' + gallery.map(function (_, index) {
+        return '<i' + (index ? "" : ' class="on"') + '></i>';
+      }).join("") + "</span>";
+    }
     return '<article class="work-card" data-item="' + escapeHtml(item.id) + '" data-accessory="' + (isAccessory ? "true" : "false") + '" tabindex="0" aria-label="View ' + escapeHtml(item.name) + '"><div class="work-image">' + picture + (badge ? '<span class="work-badge">' + escapeHtml(badge) + '</span>' : "") + (promo ? '<span class="work-badge work-badge-promo">' + promo + '</span>' : "") + '<button class="save-inspiration' + (isSaved ? " saved" : "") + '" type="button" data-save="' + escapeHtml(item.id) + '" aria-label="' + (isSaved ? "Remove from" : "Add to") + ' inspiration" aria-pressed="' + isSaved + '">' + (isSaved ? "♥" : "♡") + '</button></div><div class="work-meta"><div class="work-title-row"><h3 class="work-title">' + escapeHtml(item.name) + '</h3><span class="work-category">' + escapeHtml(item.category) + '</span></div><p class="work-tagline">“' + escapeHtml(caption(item, "tagline")) + '”</p>' + productDetailsMarkup(item, isAccessory) + '<span class="view-design">' + (isAccessory ? "View & order" : "View this story") + ' ↗</span>' + cartButtonMarkup(item) + '</div></article>';
   }
+  function setupCardGalleries() {
+    var drag = null, moved = false;
+    document.addEventListener("pointerdown", function (event) {
+      moved = false;
+      var track = event.target.closest(".card-gallery");
+      if (track && event.pointerType === "mouse" && event.button === 0) drag = { track: track, x: event.clientX, left: track.scrollLeft };
+    });
+    document.addEventListener("pointermove", function (event) {
+      if (!drag) return;
+      var distance = event.clientX - drag.x;
+      if (Math.abs(distance) > 6) { moved = true; drag.track.classList.add("dragging"); }
+      if (moved) drag.track.scrollLeft = drag.left - distance;
+    });
+    document.addEventListener("pointerup", function (event) {
+      if (!drag) return;
+      var track = drag.track, distance = event.clientX - drag.x;
+      if (moved) {
+        var page = Math.round(drag.left / track.clientWidth) + (Math.abs(distance) > 40 ? (distance < 0 ? 1 : -1) : 0);
+        track.classList.remove("dragging");
+        track.scrollTo({ left: page * track.clientWidth, behavior: "smooth" });
+      }
+      drag = null;
+    });
+    document.addEventListener("click", function (event) {
+      if (moved && event.target.closest(".card-gallery")) { event.preventDefault(); event.stopPropagation(); }
+      moved = false;
+    }, true);
+    document.addEventListener("scroll", function (event) {
+      var track = event.target;
+      if (!track.classList || !track.classList.contains("card-gallery")) return;
+      var page = Math.round(track.scrollLeft / Math.max(track.clientWidth, 1));
+      $$(".card-gallery-dots i", track.parentNode).forEach(function (dot, index) { dot.classList.toggle("on", index === page); });
+    }, true);
+  }
+  function enableDragScroll(row) {
+      var dragFrom = null, dragged = false;
+      row.addEventListener("pointerdown", function (event) {
+        dragged = false;
+        if (event.pointerType === "mouse" && event.button === 0) dragFrom = { x: event.clientX, left: row.scrollLeft };
+      });
+      window.addEventListener("pointermove", function (event) {
+        if (!dragFrom) return;
+        if (Math.abs(event.clientX - dragFrom.x) > 6) { dragged = true; row.classList.add("dragging"); }
+        if (dragged) row.scrollLeft = dragFrom.left - (event.clientX - dragFrom.x);
+      });
+      window.addEventListener("pointerup", function () { dragFrom = null; row.classList.remove("dragging"); });
+      row.addEventListener("click", function (event) {
+        if (dragged) { event.preventDefault(); event.stopPropagation(); dragged = false; }
+      }, true);
+      row.addEventListener("dragstart", function (event) { event.preventDefault(); });
+  }
+  function bestSellerItems() {
+    var all = works.map(function (item) { return { item: item, accessory: false }; }).concat(accessories.map(function (item) { return { item: item, accessory: true }; }));
+    var usable = all.filter(function (row) { return row.item.image && productStockLimit(row.item) > 0; });
+    var flagged = usable.filter(function (row) { return row.item.bestSeller === true; });
+    return (flagged.length ? flagged : usable).slice(0, 12);
+  }
+  function renderBestSellers() {
+    var row = $("[data-best-sellers]");
+    if (!row) return;
+    var rows = bestSellerItems();
+    row.parentNode.hidden = !rows.length;
+    row.innerHTML = rows.map(function (entry) {
+      var item = entry.item;
+      return '<article class="work-card best-card" tabindex="0" data-item="' + escapeHtml(item.id) + '" data-accessory="' + entry.accessory + '"><div class="best-image"><img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" draggable="false"></div><div class="best-meta"><span class="best-gem" aria-hidden="true"></span><h3>' + escapeHtml(item.name) + '</h3><p class="product-price">' + productPriceMarkup(item) + '</p></div></article>';
+    }).join("");
+    videoize(row);
+    if (!row.dataset.drag) { row.dataset.drag = "1"; enableDragScroll(row); }
+  }
   function renderCollection() {
-    var featured = $('[data-collection="featured"]');
-    if (featured) featured.innerHTML = works.map(function (item) { return card(item, false, "CUSTOM LOOK"); }).join("");
-    var homeDesigns = $('[data-collection="home-designs"]');
-    if (homeDesigns) homeDesigns.innerHTML = works.filter(function (item) { return item.showOnHome !== false; }).map(function (item) { return card(item, false, "MADE TO MEASURE"); }).join("");
-    setupFeaturedCarousel();
+    setupHomeImageCarousels();
     var featuredAccessories = $('[data-collection="featured-accessories"]');
     if (featuredAccessories) featuredAccessories.innerHTML = accessories.map(function (item) { return card(item, true, "HAND FINISHED"); }).join("");
     setupAccessoryCarousel();
+    var readyRow = $("[data-ready-ship]");
+    if (readyRow) {
+      var readyCards = accessories.filter(function (item) { return productFulfillmentStatus(item, true) === "ready_to_ship"; }).map(function (item) { return card(item, true, ""); })
+        .concat(works.filter(function (item) { return productFulfillmentStatus(item, false) === "ready_to_ship"; }).map(function (item) { return card(item, false, ""); }));
+      readyRow.innerHTML = readyCards.join("");
+      readyRow.parentNode.hidden = !readyCards.length;
+      if (!readyRow.dataset.drag) { readyRow.dataset.drag = "1"; enableDragScroll(readyRow); }
+    }
+    renderBestSellers();
     var designGrid = $('[data-collection="designs"]');
-    if (designGrid) {
-      designGrid.innerHTML = works.map(function (item) { return card(item, false, "MADE TO MEASURE"); }).join("");
-      $("#design-count").textContent = works.length + " atelier stories";
-      setupFilters("#design-filters", ["All", "Evening", "Celebration", "Occasion"], "designs");
+    var pageTheme = currentCollection();
+    if (designGrid && pageTheme) {
+      var themed = works.filter(function (item) { return item.category === pageTheme.category; });
+      setupSort("designs");
+      renderListing("designs");
+    } else if (designGrid) {
+      setupSort("designs");
+      setupFilters("#design-filters", ["All"].concat(collectionThemes.map(function (theme) { return theme.category; })), "designs");
+      renderListing("designs");
     }
     var accessoryGrid = $('[data-collection="accessories"]');
     if (accessoryGrid) {
-      accessoryGrid.innerHTML = accessories.map(function (item) { return card(item, true, "HAND FINISHED"); }).join("");
-      $("#accessory-count").textContent = accessories.length + " little treasures";
+      setupSort("accessories");
       setupFilters("#accessory-filters", ["All", "Bags", "Hair", "Jewellery"], "accessories");
+      renderListing("accessories");
     }
     $$(".work-card:not(.worn-saved-card)").forEach(function (element) {
       element.addEventListener("click", function (event) {
@@ -1161,12 +1514,90 @@
   function setupAccessoryCarousel() {
     setupHorizontalCarousel(".accessory-carousel", '[data-collection="featured-accessories"]', ".accessory-scroll");
   }
-  function setupFeaturedCarousel() {
-    var carousel = $(".featured-carousel");
-    var track = $('[data-collection="featured"]', carousel || document);
-    var dots = $("[data-featured-carousel-dots]", carousel || document);
-    if (!carousel || !track || !dots) return;
-    setupDotCarousel(carousel, track, dots, ".work-card", "Show featured designs");
+  function setupHomeImageCarousels() {
+    if (document.body.dataset.page !== "home") return;
+    var archiveHost = $("[data-home-archive-carousel]");
+    var featuredItems = works.filter(function (item) { return item.image && validStoryImageSource(item.image); });
+    var archiveItems = featuredItems.filter(function (item) { return item.showOnHome !== false; });
+    function imageMarkup(item, index, className) {
+      return '<figure class="' + className + (index === 0 ? " is-active" : "") + '" aria-hidden="' + (index === 0 ? "false" : "true") + '"><img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name + " occasionwear design") + '" draggable="false" ' + (index ? 'loading="lazy"' : 'fetchpriority="high"') + '></figure>';
+    }
+    var strips = getHomeContent().sections;
+    function custom(section) {
+      return (section ? section.media : []).filter(validStoryImageSource).map(function (source) {
+        return { image: source, name: section.label.replace(/^Explore\s+/i, "") };
+      });
+    }
+    if (custom(strips.glow).length) archiveItems = custom(strips.glow);
+    $$("[data-home-featured-carousel]").forEach(function (featuredHost) {
+      var section = strips[featuredHost.dataset.section];
+      var first = featuredHost.dataset.first;
+      var slideItems = first ? featuredItems.filter(function (item) { return item.category === first; }).concat(featuredItems.filter(function (item) { return item.category !== first; })) : featuredItems;
+      if (custom(section).length) slideItems = custom(section);
+      if (featuredHost._imageCarouselTimer) window.clearInterval(featuredHost._imageCarouselTimer);
+      featuredHost.innerHTML = slideItems.map(function (item, index) {
+        return '<a class="home-featured-slide' + (index === 0 ? " is-active" : "") + '" href="' + escapeHtml(section && validSiteLink(section.href) ? section.href : "women.html") + '" aria-label="Explore the collection: ' + escapeHtml(item.name) + '" aria-hidden="' + (index === 0 ? "false" : "true") + '" tabindex="' + (index === 0 ? "0" : "-1") + '"><img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name + " occasionwear design") + '" ' + (index ? 'loading="lazy"' : 'fetchpriority="high"') + '></a>';
+      }).join("");
+      videoize(featuredHost);
+      var featuredSlides = $$(".home-featured-slide", featuredHost);
+      var featuredIndex = 0;
+      function showFeatured(index) {
+        featuredIndex = index % featuredSlides.length;
+        featuredSlides.forEach(function (slide, slideIndex) {
+          var active = slideIndex === featuredIndex;
+          slide.classList.toggle("is-active", active);
+          slide.setAttribute("aria-hidden", active ? "false" : "true");
+          slide.tabIndex = active ? 0 : -1;
+        });
+      }
+      var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (featuredSlides.length > 1 && !reduceMotion) {
+        featuredHost._imageCarouselTimer = window.setInterval(function () {
+          if (!document.hidden) showFeatured(featuredIndex + 1);
+        }, slideInterval);
+      }
+    });
+    if (archiveHost) {
+      archiveHost.innerHTML = archiveItems.map(function (item, index) {
+        return imageMarkup(item, index, "home-archive-slide");
+      }).join("");
+      videoize(archiveHost);
+      var archiveSlides = $$(".home-archive-slide", archiveHost);
+      var archiveIndex = 0;
+      function showArchiveNext() {
+        if (archiveSlides.length < 2) return;
+        archiveSlides[archiveIndex].setAttribute("aria-hidden", "true");
+        archiveSlides[archiveIndex].classList.remove("is-active");
+        archiveIndex = (archiveIndex + 1) % archiveSlides.length;
+        archiveSlides[archiveIndex].setAttribute("aria-hidden", "false");
+        archiveSlides[archiveIndex].classList.add("is-active");
+      }
+      if (archiveHost._imageCarouselTimer) window.clearInterval(archiveHost._imageCarouselTimer);
+      if (!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+        archiveHost._imageCarouselTimer = window.setInterval(function () {
+          if (!document.hidden) showArchiveNext();
+        }, slideInterval);
+      }
+      var swipeStart = null;
+      archiveHost.onpointerdown = function (event) {
+        if (event.isPrimary && (event.pointerType !== "mouse" || event.button === 0)) {
+          swipeStart = event.clientX;
+          if (archiveHost.setPointerCapture) archiveHost.setPointerCapture(event.pointerId);
+        }
+      };
+      archiveHost.onpointerup = function (event) {
+        if (swipeStart === null) return;
+        if (event.clientX - swipeStart > 45) showArchiveNext();
+        swipeStart = null;
+      };
+      archiveHost.onpointercancel = function () { swipeStart = null; };
+      archiveHost.onkeydown = function (event) {
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          showArchiveNext();
+        }
+      };
+    }
   }
   function setupDotCarousel(carousel, track, dots, cardSelector, label) {
     var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1248,26 +1679,83 @@
       });
     });
   }
+  var listingState = {};
+  var sortOptions = [
+    ["featured", "Featured"], ["new", "New in"], ["low", "Price: low to high"], ["high", "Price: high to low"],
+    ["instock", "In stock first"], ["soldout", "Sold out first"], ["sale", "On sale first"], ["ready", "Ready to ship first"], ["name", "Name A to Z"]
+  ];
+  function listingSource(target) {
+    if (target === "accessories") return accessories;
+    var theme = currentCollection();
+    return theme ? works.filter(function (item) { return item.category === theme.category; }) : works;
+  }
+  function sortListing(list, mode, isAccessory) {
+    var rows = list.map(function (item, index) { return { item: item, index: index }; });
+    function soldOut(item) { return productStockLimit(item) === 0 ? 1 : 0; }
+    var keyFor = {
+      "new": function (item) { return item.isNew ? 0 : 1; },
+      instock: function (item) { return soldOut(item); },
+      soldout: function (item) { return 1 - soldOut(item); },
+      sale: function (item) { return salePrice(item) !== null ? 0 : 1; },
+      ready: function (item) { return productFulfillmentStatus(item, isAccessory) === "ready_to_ship" ? 0 : 1; }
+    }[mode];
+    rows.sort(function (a, b) {
+      var diff = 0;
+      if (mode === "low" || mode === "high") {
+        var pa = hasProductPrice(a.item) ? effectiveProductPrice(a.item) : null, pb = hasProductPrice(b.item) ? effectiveProductPrice(b.item) : null;
+        if (pa === null || pb === null) diff = pa === pb ? 0 : (pa === null ? 1 : -1);
+        else diff = mode === "low" ? pa - pb : pb - pa;
+      } else if (mode === "name") diff = String(a.item.name).localeCompare(String(b.item.name));
+      else if (keyFor) diff = keyFor(a.item) - keyFor(b.item);
+      return diff || a.index - b.index;
+    });
+    return rows.map(function (row) { return row.item; });
+  }
+  function renderListing(target) {
+    var state = listingState[target];
+    var grid = $('[data-collection="' + target + '"]');
+    if (!grid || !state) return;
+    var isAccessory = target === "accessories";
+    var shown = listingSource(target).filter(function (item) { return state.category === "All" || item.category === state.category; });
+    shown = sortListing(shown, state.sort, isAccessory);
+    grid.innerHTML = shown.length ? shown.map(function (item) {
+      return card(item, isAccessory, isAccessory ? "HAND FINISHED" : "MADE TO MEASURE");
+    }).join("") : "<p>New pieces are on their way.</p>";
+    var count = $(isAccessory ? "#accessory-count" : "#design-count");
+    if (count) count.textContent = isAccessory
+      ? shown.length + (shown.length === 1 ? " little treasure" : " little treasures")
+      : shown.length + (shown.length === 1 ? " atelier story" : " atelier stories");
+    renderCollectionEvents();
+  }
+  function setupSort(target) {
+    var grid = $('[data-collection="' + target + '"]');
+    if (!grid || $(".sort-bar[data-sort-for=\"" + target + "\"]")) return;
+    listingState[target] = listingState[target] || { category: "All", sort: "featured" };
+    var bar = document.createElement("div");
+    bar.className = "sort-bar";
+    bar.dataset.sortFor = target;
+    bar.innerHTML = '<label class="sort-label" for="sort-' + target + '">Sort</label><select class="sort-select" id="sort-' + target + '" aria-label="Sort pieces">' +
+      sortOptions.map(function (option) { return '<option value="' + option[0] + '">' + option[1] + '</option>'; }).join("") + '</select>';
+    grid.parentNode.insertBefore(bar, grid);
+    $("select", bar).addEventListener("change", function (event) {
+      listingState[target].sort = event.target.value;
+      renderListing(target);
+    });
+  }
   function setupFilters(selector, categories, target) {
     var host = $(selector);
     if (!host) return;
+    listingState[target] = listingState[target] || { category: "All", sort: "featured" };
     host.innerHTML = categories.map(function (category, index) {
-      return '<button class="filter-chip' + (index === 0 ? " active" : "") + '" type="button" data-filter="' + escapeHtml(category) + '">' + escapeHtml(category) + '</button>';
+      return '<button class="filter-chip' + (category === (listingState[target].category || "All") ? " active" : "") + '" type="button" data-filter="' + escapeHtml(category) + '">' + escapeHtml(collectionThemes.reduce(function (label, theme) { return theme.category === category ? theme.name : label; }, category)) + '</button>';
     }).join("");
-    host.addEventListener("click", function (event) {
+    host.onclick = function (event) {
       var button = event.target.closest("[data-filter]");
       if (!button) return;
       $$(".filter-chip", host).forEach(function (chip) { chip.classList.toggle("active", chip === button); });
-      var list = target === "designs" ? works : accessories;
-      var shown = list.filter(function (item) { return button.dataset.filter === "All" || item.category === button.dataset.filter; });
-      var grid = $('[data-collection="' + target + '"]');
-      grid.innerHTML = shown.map(function (item) {
-        return card(item, target === "accessories", target === "accessories" ? "HAND FINISHED" : "MADE TO MEASURE");
-      }).join("");
-      if (target === "designs") $("#design-count").textContent = shown.length + (shown.length === 1 ? " atelier story" : " atelier stories");
-      else $("#accessory-count").textContent = shown.length + (shown.length === 1 ? " little treasure" : " little treasures");
-      renderCollectionEvents();
-    });
+      listingState[target].category = button.dataset.filter;
+      renderListing(target);
+    };
   }
   function renderCollectionEvents() {
     $$(".work-card:not(.worn-saved-card)").forEach(function (element) {
@@ -1288,31 +1776,6 @@
       });
     });
   }
-  function showAccountAuthPrompt(promptId, title, description) {
-    var root = $("#modal-root") || document.body;
-    if ($("#" + promptId, root)) return;
-    var loginTarget = supabaseIsConfigured() ? "#supabase-login-form" : "#login-form";
-    var createTarget = supabaseIsConfigured() ? "#supabase-create-form" : "#create-account-form";
-    root.insertAdjacentHTML("beforeend", '<div class="auth-prompt" id="' + promptId + '"><section class="auth-prompt-card" role="dialog" aria-modal="true" aria-labelledby="' + promptId + '-title"><button class="auth-prompt-close" type="button" aria-label="Close">×</button><span class="auth-prompt-gem">✧</span><p class="eyebrow">A LITTLE STEP BEFORE WE BEGIN</p><h2 id="' + promptId + '-title">' + title + '</h2><p>' + description + '</p><div class="auth-prompt-actions"><a class="button" href="account.html' + loginTarget + '">Sign in <span>↗</span></a><a class="text-link" href="account.html' + createTarget + '">Create an account <span>↗</span></a></div></section></div>');
-    var prompt = $("#" + promptId, root);
-    function close() {
-      prompt.remove();
-      if (!$("#modal-root .modal-backdrop")) document.body.classList.remove("modal-open");
-      document.removeEventListener("keydown", handleKeydown);
-    }
-    function handleKeydown(event) { if (event.key === "Escape") close(); }
-    $(".auth-prompt-close", prompt).addEventListener("click", close);
-    prompt.addEventListener("click", function (event) { if (event.target === prompt) close(); });
-    document.addEventListener("keydown", handleKeydown);
-    document.body.classList.add("modal-open");
-    $(".auth-prompt-close", prompt).focus();
-  }
-  function showInspirationAuthPrompt() {
-    showAccountAuthPrompt("inspiration-auth-prompt", "Sign in to save this look.", "Sign in or create an atelier account to add looks to your inspiration.");
-  }
-  function showCartAuthPrompt() {
-    showAccountAuthPrompt("cart-auth-prompt", "Sign in to add to your bag.", "Sign in or create an atelier account before adding items to your bag.");
-  }
   function toggleInspiration(id) {
     if (supabaseUser && supabaseClient) {
       var liveAdded = supabaseSavedIds.indexOf(id) === -1;
@@ -1332,20 +1795,11 @@
       });
       return;
     }
-    var account = currentAccount();
-    if (!account) {
-      showInspirationAuthPrompt();
-      return;
-    }
     var list = currentInspiration();
     var added = list.indexOf(id) === -1;
     if (added) list.push(id);
     else list = list.filter(function (value) { return value !== id; });
-    var saved = write(keys.accounts, getAccounts().map(function (entry) {
-      if (entry.email === account.email) entry.inspiration = list;
-      return entry;
-    }));
-    if (!saved) { window.alert("We couldn’t save this inspiration in your browser. Please check your storage and try again."); return; }
+    if (!write("crystal_guest_saved", list)) { window.alert("We couldn’t save this inspiration in your browser. Please check your storage and try again."); return; }
     record(added ? "inspiration_saved" : "inspiration_removed", itemName(id));
     updateInspirationButtons(id, added);
     if (document.body.dataset.page === "account") renderAccount();
@@ -1399,6 +1853,10 @@
       index = (nextIndex + images.length) % images.length;
       image.src = images[index];
       image.alt = (gallery.alt || gallery.name) + " — view " + (index + 1);
+      var clip = $(".worn-gallery-view>video", dialog);
+      if (clip) clip.remove();
+      image.hidden = isVideoSource(images[index]);
+      if (image.hidden) image.after(videoElement(images[index], image.alt));
       counter.textContent = (index + 1) + " / " + images.length;
       pagination.innerHTML = images.map(function (_, dotIndex) {
         return '<span class="worn-gallery-dot' + (dotIndex === index ? " is-active" : "") + '"></span>';
@@ -1441,6 +1899,384 @@
       }).filter(Boolean);
     }
     return accessories.filter(function (entry) { return entry.id !== item.id; }).slice(0, 3);
+  }
+  var measureFields = [
+    ["bust", "Bust", "Around the fullest part, tape level.", 90, 50, 150],
+    ["waist", "Waist", "Around the narrowest part, above the navel.", 72, 50, 150],
+    ["hips", "Hips", "Around the fullest part, feet together.", 100, 50, 150],
+    ["shoulder", "Shoulder", "Across the back, shoulder tip to shoulder tip.", 38, 20, 60],
+    ["sleeve", "Sleeve length", "Shoulder tip to wrist, arm slightly bent.", 58, 20, 80],
+    ["floor", "Shoulder to floor", "Top of shoulder to floor, wearing your heels.", 150, 100, 180]
+  ];
+  function savedSizes() { var value = read("crystal_sizes", {}); return value && typeof value === "object" ? value : {}; }
+  function sizeFor(id) { return savedSizes()[id] || ""; }
+  function setSize(id, value) {
+    var sizes = savedSizes();
+    if (value) sizes[id] = value; else delete sizes[id];
+    write("crystal_sizes", sizes);
+  }
+  function savedProfile() { var value = read("crystal_saved_profile", {}); return value && typeof value === "object" ? value : {}; }
+  function saveProfile(part, value) {
+    var profile = savedProfile();
+    if (value) profile[part] = value; else delete profile[part];
+    write("crystal_saved_profile", profile);
+  }
+  function sizeMarkup(id) {
+    var size = sizeFor(id);
+    if (!size) return "";
+    if (size.indexOf("Custom") !== 0) return '<small class="size-note">Size: ' + escapeHtml(size) + '</small>';
+    return '<span class="custom-badge">✂ Customized size</span><small class="size-note">' + escapeHtml(size.replace(/^Custom /, "")) + '</small>';
+  }
+  function withSizes(address, ids) {
+    var lines = ids.map(function (id) {
+      var item = productById(id);
+      return sizeFor(id) ? (item ? item.name : id) + " — " + sizeFor(id) : "";
+    }).filter(Boolean);
+    return lines.length ? address + "\nSizes: " + lines.join("; ") : address;
+  }
+  function setupSizePicker(root, item, isAccessory) {
+    var copy = $(".modal-copy", root);
+    if (!copy) return;
+    var sizes = productSizes(item);
+    if (!sizes.length) sizes = ["XS", "S", "M", "L", "XL"];
+    var picker = document.createElement("div");
+    picker.className = "size-picker";
+    picker.innerHTML = '<p class="size-title">Standard size' + (isAccessory ? " (optional)" : "") + '</p><div class="size-chips">' + sizes.map(function (size) {
+      return '<button type="button" data-size="' + escapeHtml(size) + '">' + escapeHtml(size) + '</button>';
+    }).join("") + '<button type="button" data-size-custom aria-expanded="false">Customize size</button></div><div class="custom-size" hidden><figure class="measure-figure"><img src="assets/measure-guide.jpg" alt="Where to measure: shoulder, bust, waist, hips, sleeve length and shoulder to floor">' + measureFields.map(function (field) {
+      return '<span class="measure-chip chip-' + field[0] + '" data-chip="' + field[0] + '">' + field[1] + '<b>– cm</b></span>';
+    }).join("") + '</figure><div class="measure-form"><div class="unit-toggle" role="group" aria-label="Measurement unit"><button type="button" data-unit="cm" class="active">cm</button><button type="button" data-unit="in">in</button></div><div class="measure-grid">' + measureFields.map(function (field) {
+      return '<label>' + field[1] + '<input type="number" inputmode="decimal" min="1" step="0.5" data-measure="' + field[0] + '"><small>ⓘ ' + field[2] + '</small><small data-range="' + field[0] + '"></small></label>';
+    }).join("") + '</div><label class="save-choice"><input type="checkbox" data-save-measure' + (savedProfile().measurements ? " checked" : "") + '> Save my measurements for next time</label><p class="saved-note" data-saved-note hidden></p></div></div><p class="size-status" aria-live="polite"></p>';
+    var anchor = $(".modal-add-to-cart", root) || $("#modal-save", root);
+    var link = $('.modal-copy a.button[href^="design.html"]', root);
+    copy.insertBefore(picker, link || anchor);
+    var unit = "cm";
+    var status = $(".size-status", picker);
+    var baseHref = link ? link.getAttribute("href") : "";
+    function choose(value) {
+      setSize(item.id, value);
+      status.textContent = value ? "Selected: " + value : "";
+      if (link) link.setAttribute("href", baseHref + (value ? "&size=" + encodeURIComponent(value) : ""));
+      renderMiniBag();
+      if (document.body.dataset.page === "account" && $(".checkout", document)) renderAccount();
+    }
+    function inUnit(centimetres) { return unit === "cm" ? centimetres : Math.round(centimetres / 2.54); }
+    function chips() {
+      measureFields.forEach(function (field) {
+        var value = $('[data-measure="' + field[0] + '"]', picker).value;
+        $('[data-chip="' + field[0] + '"] b', picker).textContent = (value || "–") + " " + unit;
+      });
+    }
+    function placeholders() {
+      measureFields.forEach(function (field) {
+        $('[data-range="' + field[0] + '"]', picker).textContent = "Guide: " + inUnit(field[4]) + "–" + inUnit(field[5]) + " " + unit;
+        $('[data-measure="' + field[0] + '"]', picker).placeholder = "e.g. " + (unit === "cm" ? field[3] : Math.round(field[3] / 2.54)) + " " + unit;
+      });
+    }
+    function customValue() {
+      var parts = [], missing = 0, outside = [];
+      chips();
+      measureFields.forEach(function (field) {
+        var input = $('[data-measure="' + field[0] + '"]', picker);
+        var value = Number(input.value);
+        var bad = value > 0 && (value < inUnit(field[4]) || value > inUnit(field[5]));
+        input.classList.toggle("is-outside", bad);
+        if (bad) outside.push(field[1]);
+        if (value > 0) parts.push(field[1] + " " + value); else missing += 1;
+      });
+      if (outside.length) {
+        choose("");
+        status.textContent = "Check the guide range for: " + outside.join(", ") + ".";
+        return;
+      }
+      if (missing) {
+        choose("");
+        status.textContent = "Fill in all six measurements.";
+        return;
+      }
+      var value = "Custom (" + unit + "): " + parts.join(", ");
+      choose(value);
+      keepMeasurements(value);
+    }
+    function keepMeasurements(value) {
+      var box = $("[data-save-measure]", picker);
+      var note = $("[data-saved-note]", picker);
+      if (!box.checked) { note.hidden = true; return; }
+      saveProfile("measurements", value);
+      note.textContent = "✓ Measurements saved on this device.";
+      note.hidden = false;
+    }
+    function fillMeasurements(value) {
+      var match = /^Custom \((cm|in)\): (.*)$/.exec(value || "");
+      if (!match) return false;
+      unit = match[1];
+      $$("[data-unit]", picker).forEach(function (button) { button.classList.toggle("active", button.dataset.unit === unit); });
+      match[2].split(", ").forEach(function (part) {
+        measureFields.forEach(function (field) {
+          if (part.indexOf(field[1] + " ") === 0) $('[data-measure="' + field[0] + '"]', picker).value = part.slice(field[1].length + 1);
+        });
+      });
+      placeholders();
+      return true;
+    }
+    picker.addEventListener("click", function (event) {
+      var button = event.target.closest("button");
+      if (!button) return;
+      var custom = $(".custom-size", picker);
+      if (button.hasAttribute("data-unit")) {
+        if (button.dataset.unit === unit) return;
+        unit = button.dataset.unit;
+        $$("[data-unit]", picker).forEach(function (other) { other.classList.toggle("active", other === button); });
+        var entered = false;
+        $$("[data-measure]", picker).forEach(function (input) {
+          if (input.value) { entered = true; input.value = Math.round(Number(input.value) * (unit === "in" ? 1 / 2.54 : 2.54) * 2) / 2; }
+        });
+        placeholders();
+        chips();
+        if (entered) customValue();
+        return;
+      }
+      $$(".size-chips button", picker).forEach(function (other) { other.classList.toggle("active", other === button); });
+      if (button.hasAttribute("data-size-custom")) {
+        custom.hidden = false;
+        picker.closest(".modal-panel").classList.add("measuring");
+        button.setAttribute("aria-expanded", "true");
+        var blank = $$("[data-measure]", picker).every(function (input) { return !input.value; });
+        var reused = blank && fillMeasurements(savedProfile().measurements);
+        customValue();
+        if (reused) $("[data-saved-note]", picker).textContent = "✓ Your saved measurements are filled in.";
+      } else {
+        custom.hidden = true;
+        picker.closest(".modal-panel").classList.remove("measuring");
+        $("[data-size-custom]", picker).setAttribute("aria-expanded", "false");
+        choose(button.dataset.size);
+      }
+    });
+    picker.addEventListener("input", function (event) {
+      if (!event.target.hasAttribute("data-save-measure")) { customValue(); return; }
+      if (event.target.checked) { customValue(); return; }
+      saveProfile("measurements", "");
+      $("[data-saved-note]", picker).hidden = true;
+    });
+    function highlight(event) {
+      var field = event.target.dataset && event.target.dataset.measure;
+      $$("[data-chip]", picker).forEach(function (chip) { chip.classList.toggle("is-current", chip.dataset.chip === field); });
+    }
+    picker.addEventListener("focusin", highlight);
+    placeholders();
+    var current = sizeFor(item.id);
+    if (fillMeasurements(current)) {
+      $("[data-size-custom]", picker).click();
+    } else if (current) {
+      $$("[data-size]", picker).forEach(function (chip) { chip.classList.toggle("active", chip.dataset.size === current); });
+      choose(current);
+    }
+    var add = $(".modal-add-to-cart", root) || $(".modal-copy [data-cart-add]", root);
+    if (add) {
+      picker.after(add);
+      add.addEventListener("click", function (event) {
+        var customising = !$(".custom-size", picker).hidden;
+        if (sizeFor(item.id) || (isAccessory && !customising)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        status.textContent = customising ? "Fill in all six measurements within the guide ranges first." : "Choose a size first.";
+      });
+    }
+  }
+  var sizeChart = [["XS", 82, 64, 90], ["S", 86, 68, 94], ["M", 92, 74, 100], ["L", 98, 80, 106], ["XL", 104, 86, 112]];
+  function dropdown(title, body) {
+    return '<details class="info-drop"><summary>' + title + '</summary><div class="info-drop-body">' + body + '</div></details>';
+  }
+  var legalSections = ["shipping", "privacy", "terms"];
+  var legalDefaults = {
+    shipping: {
+      title: "Shipping & returns",
+      text: "Delivery: orders are delivered 1–4 weeks from dispatch.\n\nCosts: shipping cost, customs duties, VAT and import fees are the client’s responsibility.\n\nSignature is required upon delivery.",
+      highlight: "Returns are accepted within 24 HOURS OF DELIVERY ONLY.",
+      after: "Items must be unused and in original condition. No exchanges.\n\nConsultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.\n\nTo request a return, email {email}."
+    },
+    privacy: {
+      title: "Privacy policy",
+      text: "## What we collect\nThe details you give us when you order, book a fitting, send a design request or sign up: your name, email, phone number, delivery address, measurements, order details and anything you upload or write to us.\n\n## How we use it\nTo make and deliver your pieces, arrange fittings, answer you and, if you sign up, send you our newsletter.\n\n## Payments\nPayments are completed on the pages of our payment providers, Flutterwave and Paystack. Your card details are not stored by this website. The Google Pay button is loaded from Google.\n\n## Storage\nOnline orders and accounts are stored with our database provider, Supabase. Your bag, preferences and, if you choose to save them, your address and measurements are kept in your own browser.\n\n## Your choices\nTo see, correct or delete your information, email {email}.",
+      highlight: "",
+      after: ""
+    },
+    terms: {
+      title: "Terms & conditions",
+      text: "## Orders\nPlease check your size and measurements before you pay. Customized pieces are made from the measurements you give us.\n\n## Prices\nPrices do not include shipping, customs duties, VAT or import fees, which are paid by the client.\n\n## Delivery and returns\nOur shipping and returns policy applies to every order.\n\n## Fittings and consultations\nConsultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.\n\n## Contact\nQuestions about these terms can be sent to {email}.",
+      highlight: "",
+      after: ""
+    }
+  };
+  legalDefaults.notices = {
+    agreement: "By paying you agree to our {terms}, {privacy} and {shipping}.",
+    shippingNotice: "Shipping, customs duties, VAT and import fees are paid by you",
+    shippingLabel: "Not included",
+    paymentNote: "Payment is completed securely with Flutterwave or Paystack.",
+    consultationNote: "Payment is required to submit your request. "+"Consultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.",
+    feeWarning: "Consultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.",
+    orderCancel: "Request within 24 hours of payment for a full refund. After 24 hours, cancellation may be approved without a refund. Orders can’t be cancelled after shipment.",
+    consultationCancel: "Cancel within 24 hours of payment for a full refund. After 24 hours, the fee is non-refundable. Requests are reviewed by the atelier.",
+    signupConsent: "I’d like to receive occasional atelier updates by email.",
+    signupNote: "Just the lovely things. You can ask us to remove your details at any time."
+  };
+  var noticeLabels = {
+    agreement: "Agreement line at checkout ({terms}, {privacy} and {shipping} become links)",
+    shippingNotice: "Checkout shipping notice",
+    shippingLabel: "Shipping cost wording (checkout and bag)",
+    paymentNote: "Note under the pay button",
+    consultationNote: "Booking and design form note (shown after the fee)",
+    feeWarning: "Warning on the consultation payment pop-up",
+    orderCancel: "Order cancellation rule (customer account)",
+    consultationCancel: "Consultation cancellation rule (customer account)",
+    signupConsent: "Newsletter consent tick box",
+    signupNote: "Newsletter small print"
+  };
+  function notice(name) { return escapeHtml(getLegalContent().notices[name]); }
+  function applyLegalNotices() {
+    var consent = $("#signup-form .consent-row span");
+    var small = $("#signup-form small");
+    if (consent) consent.textContent = getLegalContent().notices.signupConsent;
+    if (small) small.textContent = getLegalContent().notices.signupNote;
+  }
+  function getLegalContent() {
+    var stored = read(keys.legal, {}) || {};
+    var result = {};
+    legalSections.concat("notices").forEach(function (name) {
+      var source = stored[name] && typeof stored[name] === "object" ? stored[name] : {};
+      result[name] = {};
+      Object.keys(legalDefaults[name]).forEach(function (field) {
+        result[name][field] = typeof source[field] === "string" ? source[field] : legalDefaults[name][field];
+      });
+    });
+    return result;
+  }
+  // Admin text is plain text: a blank line starts a paragraph, "## " starts a heading, {email} becomes the atelier's email link.
+  function legalText(value) {
+    var email = CFG.email || "hello@example.com";
+    var link = '<a href="mailto:' + escapeHtml(email) + '">' + escapeHtml(email) + '</a>';
+    function inline(text) { return escapeHtml(text).split("{email}").join(link); }
+    return String(value || "").replace(/\r\n?/g, "\n").split(/\n\s*\n/).map(function (block) {
+      var lines = block.trim().split("\n");
+      var html = "";
+      if (/^##\s+/.test(lines[0])) html += "<h3>" + inline(lines.shift().replace(/^##\s+/, "")) + "</h3>";
+      var body = lines.join("\n").trim();
+      if (body) html += "<p>" + inline(body).replace(/\n/g, "<br>") + "</p>";
+      return html;
+    }).join("");
+  }
+  function legalBody(section) {
+    var highlight = section.highlight.trim();
+    return legalText(section.text) + (highlight ? '<div class="return-warning">' + legalText(highlight) + '</div>' : "") + legalText(section.after);
+  }
+  function policyDropdown() {
+    var section = getLegalContent().shipping;
+    return dropdown(escapeHtml(section.title), legalBody(section) + '<p><a href="legal.html#shipping">Read our legal information</a></p>');
+  }
+  function renderLegalPage() {
+    var host = $("#legal-content");
+    if (!host) return;
+    var content = getLegalContent();
+    host.innerHTML = legalSections.map(function (name) {
+      return '<details class="info-drop legal-section" id="' + name + '"><summary>' + escapeHtml(content[name].title) + '</summary><div class="info-drop-body">' + legalBody(content[name]) + '</div></details>';
+    }).join("");
+    function openFromHash() {
+      var target = document.getElementById(location.hash.slice(1)) || $(".legal-section", host);
+      if (!target || !host.contains(target)) return;
+      target.open = true;
+      if (location.hash) target.scrollIntoView();
+    }
+    window.addEventListener("hashchange", openFromHash);
+    openFromHash();
+  }
+  function renderLegalEditor() {
+    var host = $("#admin-legal");
+    if (!host) return;
+    var content = getLegalContent();
+    var labels = { title: "Title", text: "Text", highlight: "Highlighted notice (shown in a red box; leave empty for none)", after: "Text below the notice" };
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">THE SMALL PRINT</p><h2>Edit the legal area</h2><p class="catalog-help">These appear on the Legal page linked from the footer. The shipping &amp; returns wording also shows on products and at checkout. Leave a blank line between paragraphs, start a line with ## for a heading, and type {email} to show your email link.</p><form id="legal-editor-form" class="story-admin-form">' + legalSections.map(function (name, index) {
+      return '<details class="story-admin-group"' + (index ? "" : " open") + '><summary>' + escapeHtml(content[name].title || legalDefaults[name].title) + '</summary><div class="story-admin-group-content"><div class="story-admin-fields">' + Object.keys(labels).map(function (field) {
+        var id = name + "." + field;
+        var input = field === "title"
+          ? '<input type="text" data-legal-field="' + id + '" value="' + escapeHtml(content[name][field]) + '" required>'
+          : '<textarea data-legal-field="' + id + '" rows="' + (field === "text" ? 12 : 3) + '">' + escapeHtml(content[name][field]) + '</textarea>';
+        return '<label class="story-admin-field story-admin-field-wide">' + labels[field] + input + '</label>';
+      }).join("") + '</div></div></details>';
+    }).join("") + '<details class="story-admin-group"><summary>Short legal notices around the site</summary><div class="story-admin-group-content"><div class="story-admin-fields">' + Object.keys(noticeLabels).map(function (field) {
+      return '<label class="story-admin-field story-admin-field-wide">' + escapeHtml(noticeLabels[field]) + '<textarea data-legal-field="notices.' + field + '" rows="2">' + escapeHtml(content.notices[field]) + '</textarea></label>';
+    }).join("") + '</div></div></details><div class="product-form-actions"><button class="button" type="submit">Publish legal changes <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+    var form = $("#legal-editor-form", host);
+    var message = $(".home-save-message", form);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!githubToken) { message.textContent = "Connect GitHub above before publishing legal changes."; return; }
+      var updated = getLegalContent();
+      $$("[data-legal-field]", form).forEach(function (input) {
+        var parts = input.dataset.legalField.split(".");
+        updated[parts[0]][parts[1]] = input.value.trim();
+      });
+      message.textContent = "Publishing legal changes to GitHub…";
+      publishSiteContent({ legal: updated }).then(function () {
+        renderLegalEditor();
+        $(".home-save-message", host).textContent = "Published. The site will update after GitHub Pages finishes deploying.";
+        setGitHubStatus("Legal changes committed. GitHub Pages deployment is in progress.");
+      }).catch(function (error) {
+        message.textContent = "We couldn’t publish the legal changes: " + error.message;
+      });
+    });
+  }
+  function sizeDropdowns() {
+    var rows = sizeChart.map(function (row) {
+      return "<tr><th>" + row[0] + "</th>" + row.slice(1).map(function (cm) { return "<td>" + cm + " / " + Math.round(cm / 2.54) + "</td>"; }).join("") + "</tr>";
+    }).join("");
+    return dropdown("Size guide", '<table class="size-table"><thead><tr><th>Size</th><th>Bust</th><th>Waist</th><th>Hips</th></tr></thead><tbody>' + rows + '</tbody></table><p>Measurements are in cm / inches. Between sizes? Choose the larger one, or use Customize size.</p>')
+      + dropdown("How to get your size", '<ol><li>Wear fitted underwear and stand straight.</li><li>Use a soft tape measure. Keep it level and snug, not tight.</li>' + measureFields.map(function (field) { return "<li><b>" + field[1] + ":</b> " + field[2] + "</li>"; }).join("") + '<li>Ask someone to help with shoulder, sleeve and floor length.</li></ol>');
+  }
+  function setupProductExtras(root, item) {
+    var copy = $(".modal-copy", root);
+    var picker = $(".size-picker", root);
+    if (!copy || !picker) return;
+    var add = $(".modal-add-to-cart", root) || (picker.nextElementSibling && picker.nextElementSibling.matches("[data-cart-add], .add-to-cart-button") ? picker.nextElementSibling : null);
+    var anchor = add || picker;
+    if (hasProductPrice(item)) {
+      var buy = document.createElement("button");
+      buy.type = "button";
+      buy.className = "buy-now";
+      buy.textContent = "Buy now";
+      anchor.after(buy);
+      anchor = buy;
+      if (add) {
+        var row = document.createElement("div");
+        row.className = "buy-row";
+        add.before(row);
+        row.append(add, buy);
+        anchor = row;
+      }
+      buy.addEventListener("click", function () {
+        var status = $(".size-status", picker);
+        var customising = !$(".custom-size", picker).hidden;
+        var needsSize = works.indexOf(item) !== -1 || customising;
+        if (needsSize && !sizeFor(item.id)) {
+          status.textContent = customising ? "Fill in all six measurements within the guide ranges first." : "Choose a size first.";
+          return;
+        }
+        var inBag = currentCartRows().some(function (row) { return row.product_id === item.id; });
+        Promise.resolve(inBag ? null : addToCart(item.id, buy)).then(function () {
+          if (!currentCartRows().some(function (row) { return row.product_id === item.id; })) { buy.disabled = false; return; }
+          root.innerHTML = "";
+          document.body.classList.remove("modal-open");
+          if (document.body.dataset.page === "account") {
+            window.location.hash = "cart-section";
+            renderAccount();
+          } else window.location.href = "account.html#cart-section";
+        });
+      });
+    }
+    var info = document.createElement("div");
+    info.className = "product-info-drops";
+    info.innerHTML = sizeDropdowns() + policyDropdown();
+    anchor.after(info);
   }
   function openItem(id, isAccessory) {
     var item = (isAccessory ? accessories : works).find(function (entry) { return entry.id === id; });
@@ -1495,6 +2331,8 @@
       $("#modal-save", root).before(addToBag);
     }
     $("#modal-save", root).addEventListener("click", function () { toggleInspiration(id); });
+    setupSizePicker(root, item, isAccessory);
+    setupProductExtras(root, item);
     $$("[data-gallery-src]", root).forEach(function (button) {
       button.addEventListener("click", function () {
         $("#modal-main-image", root).src = button.dataset.gallerySrc;
@@ -1534,65 +2372,106 @@
   }
   function protectRequestForm(form) {
     if (!form) return false;
-    var gate = form.parentNode.querySelector("[data-auth-gate]");
-    var account = supabaseUser ? {
-      name: (supabaseProfile && supabaseProfile.full_name) || (supabaseUser.user_metadata && supabaseUser.user_metadata.full_name) || "",
-      phone: (supabaseProfile && supabaseProfile.phone) || (supabaseUser.user_metadata && supabaseUser.user_metadata.phone) || "",
-      email: supabaseUser.email || ""
-    } : null;
-    if (account) {
-      if (gate) gate.remove();
-      form.hidden = false;
+    if (form.elements.email) {
+      form.elements.email.required = true;
+      var note = form.elements.email.closest("label") && form.elements.email.closest("label").querySelector("span");
+      if (note) note.remove();
+    }
+    if (supabaseUser) {
+      var account = {
+        name: (supabaseProfile && supabaseProfile.full_name) || (supabaseUser.user_metadata && supabaseUser.user_metadata.full_name) || "",
+        phone: (supabaseProfile && supabaseProfile.phone) || (supabaseUser.user_metadata && supabaseUser.user_metadata.phone) || "",
+        email: supabaseUser.email || ""
+      };
       ["name", "phone", "email"].forEach(function (field) {
-        if (form.elements[field] && account[field]) form.elements[field].value = account[field];
+        if (form.elements[field] && account[field] && !form.elements[field].value) form.elements[field].value = account[field];
       });
-      return true;
     }
-    form.hidden = true;
-    if (!gate) {
-      var destination = location.pathname.split("/").pop() + location.search;
-      gate = document.createElement("section");
-      gate.className = "auth-gate";
-      gate.setAttribute("data-auth-gate", "");
-      gate.innerHTML = '<p class="eyebrow">A LITTLE STEP BEFORE WE BEGIN</p><h2>Sign in to continue.</h2><p>Paid consultations require an online account so your request and payment status can be saved securely. Create an account or sign in to continue.</p><a class="button" href="account.html?return=' + encodeURIComponent(destination) + '">Sign in or create an account <span>↗</span></a>';
-      form.parentNode.insertBefore(gate, form);
+    return true;
+  }
+  var guestClientPromise = null;
+  function paymentClient(captcha) {
+    if (!backendDone && backendReady) return backendReady.then(function () { return paymentClient(captcha); });
+    if (supabaseUser && supabaseClient) return Promise.resolve(supabaseClient);
+    if (!supabaseClient) return Promise.reject(new Error("Online payment is not connected right now."));
+    if (guestClientPromise) return guestClientPromise;
+    var client = window.supabase.createClient(CFG.supabase.url, CFG.supabase.publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "crystal-guest" }
+    });
+    guestClientPromise = getAuthCaptchaToken(captcha).then(function (token) {
+      return client.auth.signInAnonymously(token ? { options: { captchaToken: token } } : undefined);
+    }).then(function (result) {
+      if (result.error) throw new Error("Guest payment isn’t switched on yet (" + result.error.message + ")");
+      return client;
+    }).catch(function (error) {
+      guestClientPromise = null;
+      throw error;
+    });
+    return guestClientPromise;
+  }
+  function rememberPayment(kind, data) {
+    write("crystal_pending_payment", { kind: kind, ref: data.tx_ref || "" });
+  }
+  function paymentReturn() {
+    var params = new URLSearchParams(location.search);
+    return {
+      cancelled: /cancel|fail/i.test(params.get("status") || ""),
+      ref: params.get("tx_ref") || params.get("reference") || ""
+    };
+  }
+  function openPaymentWindow(result, checkoutWindow, message, kind) {
+    if (result.error) throw result.error;
+    if (!result.data || !result.data.checkout_url) throw new Error("The payment provider did not return a checkout link.");
+    rememberPayment(kind, result.data);
+    if (checkoutWindow) {
+      checkoutWindow.opener = null;
+      checkoutWindow.location.href = result.data.checkout_url;
+      message.textContent = "Complete your payment of " + formatPaymentAmount(result.data.amount, result.data.currency) + " in the new window.";
+    } else {
+      window.location.assign(result.data.checkout_url);
     }
-    return false;
   }
   function startConsultationPayment(form, request) {
+    if (!backendDone && backendReady) {
+      $(".form-message", form).textContent = "One moment…";
+      backendReady.then(function () { $(".form-message", form).textContent = ""; startConsultationPayment(form, request); });
+      return;
+    }
     var message = $(".form-message", form);
-    var submit = $('button[type="submit"]', form);
-    var provider = String(new FormData(form).get("paymentProvider") || "flutterwave");
-    if (consultationFeeError) {
-      message.textContent = "The consultation fee is unavailable right now. Please try again later.";
-      return;
-    }
-    if (!supabaseClient || !supabaseUser) {
-      message.textContent = "Sign in to your online account before paying for a consultation.";
-      return;
-    }
-    var checkoutWindow = window.open("about:blank", "_blank");
-    submit.disabled = true;
-    message.textContent = "Preparing secure payment…";
-    supabaseClient.functions.invoke("create-payment", {
-      body: { kind: "consultation", currency: selectedCurrency, provider: provider, request: request }
-    }).then(function (result) {
-      if (result.error) throw result.error;
-      if (!result.data || !result.data.checkout_url) throw new Error("The payment provider did not return a checkout link.");
-      if (checkoutWindow) {
-        checkoutWindow.opener = null;
-        checkoutWindow.location.href = result.data.checkout_url;
-        message.textContent = "Complete the " + formatPaymentAmount(result.data.amount, result.data.currency) + " consultation payment with " + (provider === "paystack" ? "Paystack" : "Flutterwave") + " in the new window.";
-      } else {
-        window.location.assign(result.data.checkout_url);
-      }
-    }).catch(function (error) {
-      if (checkoutWindow) checkoutWindow.close();
-      return paymentErrorMessage(error).then(function (detail) {
-        message.textContent = "We couldn’t start payment: " + detail;
+    var email = String(new FormData(form).get("email") || "").trim();
+    var previous = $("#fee-popup");
+    if (previous) previous.remove();
+    var popup = document.createElement("div");
+    popup.id = "fee-popup";
+    popup.className = "auth-prompt";
+    popup.innerHTML = '<section class="auth-prompt-card" role="dialog" aria-modal="true" aria-labelledby="fee-title"><button class="auth-prompt-close" type="button" aria-label="Close">×</button><p class="eyebrow">CONSULTATION FEE</p><h2 id="fee-title">' + escapeHtml(formatPrice(consultationFeeNgn)) + '</h2><p>Pay to confirm your request.</p><p class="return-warning">' + notice("feeWarning") + '</p><form class="fee-form">' + paymentMethodsMarkup() + '<div data-auth-turnstile></div><button class="button" type="submit">Pay now <span>↗</span></button><p class="form-message" aria-live="polite"></p></form></section>';
+    document.body.appendChild(popup);
+    var payForm = $(".fee-form", popup);
+    var captcha = supabaseUser ? null : setupAuthTurnstile(payForm);
+    $(".auth-prompt-close", popup).addEventListener("click", function () { popup.remove(); });
+    popup.addEventListener("click", function (event) { if (event.target === popup) popup.remove(); });
+    payForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var status = $(".form-message", payForm);
+      var button = $('button[type="submit"]', payForm);
+      var choice = paymentChoice(String(new FormData(payForm).get("paymentProvider")));
+      var checkoutWindow = window.open("about:blank", "_blank");
+      button.disabled = true;
+      status.textContent = "Preparing secure payment…";
+      paymentClient(captcha).then(function (client) {
+        return client.functions.invoke("create-payment", {
+          body: Object.assign({ kind: "consultation", currency: selectedCurrency, email: email, request: request }, choice)
+        });
+      }).then(function (result) {
+        openPaymentWindow(result, checkoutWindow, status, "consultation");
+      }).catch(function (error) {
+        if (checkoutWindow) checkoutWindow.close();
+        return paymentErrorMessage(error).then(function (detail) {
+          status.textContent = "We couldn’t start payment: " + detail;
+        });
+      }).then(function () {
+        button.disabled = false;
       });
-    }).then(function () {
-      submit.disabled = false;
     });
   }
   function setupForms() {
@@ -1606,15 +2485,15 @@
       if (bookingPhoneLabel && bookingPhoneLabel.firstChild) bookingPhoneLabel.firstChild.textContent = "Phone";
       var bookingSubmit = $('button[type="submit"]', bookingForm);
       bookingSubmit.innerHTML = 'Continue to consultation payment <span>↗</span>';
-      bookingSubmit.disabled = !!consultationFeeError;
-      var bookingFeeCopy = consultationFeeError
+      bookingSubmit.disabled = false;
+      var bookingFeeCopy = false
         ? "The consultation fee is unavailable; requests cannot be submitted right now."
-        : "Consultation fee: " + escapeHtml(formatPrice(consultationFeeNgn)) + ". Payment is required to submit your request. Email notifications are not active until an email provider is configured.";
-      bookingSubmit.insertAdjacentHTML("beforebegin", '<label>Consultation method<select name="consultationMode"><option value="in_person">In person · Lagos atelier</option><option value="video_call">Video call · outside Nigeria or by preference</option></select></label>' + paymentMethodsMarkup() + '<p class="checkout-note">' + bookingFeeCopy + '</p>');
+        : "Consultation fee: <span data-fee>" + escapeHtml(formatPrice(consultationFeeNgn)) + "</span>. " + notice("consultationNote");
+      bookingSubmit.insertAdjacentHTML("beforebegin", '<label>Consultation method<select name="consultationMode"><option value="in_person">In person · Lagos atelier</option><option value="video_call">Video call · outside Nigeria or by preference</option></select></label>' + "" + '<p class="checkout-note">' + bookingFeeCopy + '</p>');
       var bookingPromise = $(".booking-promise p");
-      if (bookingPromise) bookingPromise.innerHTML = "<b>A personal welcome</b><br>Your paid request will be saved in your online account. Email confirmations will begin after the atelier configures email delivery.";
+      if (bookingPromise) bookingPromise.innerHTML = "<b>A personal welcome</b><br>Your paid request goes straight to the atelier.";
       var bookingFootnote = $(".form-footnote", bookingForm);
-      if (bookingFootnote) bookingFootnote.textContent = "Payment confirms your request. Check your online account for its status; email confirmations will begin after email delivery is configured.";
+      if (bookingFootnote) bookingFootnote.textContent = "Payment confirms your request.";
       protectRequestForm(bookingForm);
       bookingForm.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -1658,14 +2537,16 @@
       if (customPhoneLabel && customPhoneLabel.firstChild) customPhoneLabel.firstChild.textContent = "Phone";
       var customSubmit = $('button[type="submit"]', customForm);
       customSubmit.innerHTML = 'Continue to consultation payment <span>↗</span>';
-      customSubmit.disabled = !!consultationFeeError;
-      var customFeeCopy = consultationFeeError
+      customSubmit.disabled = false;
+      var customFeeCopy = false
         ? "The consultation fee is unavailable; requests cannot be submitted right now."
-        : "Consultation fee: " + escapeHtml(formatPrice(consultationFeeNgn)) + ". Payment is required to submit your request. Email notifications are not active until an email provider is configured.";
-      customSubmit.insertAdjacentHTML("beforebegin", '<label>Consultation method<select name="consultationMode"><option value="in_person">In person · Lagos atelier</option><option value="video_call">Video call · outside Nigeria or by preference</option></select></label>' + paymentMethodsMarkup() + '<p class="checkout-note">' + customFeeCopy + '</p>');
+        : "Consultation fee: <span data-fee>" + escapeHtml(formatPrice(consultationFeeNgn)) + "</span>. " + notice("consultationNote");
+      customSubmit.insertAdjacentHTML("beforebegin", '<label>Consultation method<select name="consultationMode"><option value="in_person">In person · Lagos atelier</option><option value="video_call">Video call · outside Nigeria or by preference</option></select></label>' + "" + '<p class="checkout-note">' + customFeeCopy + '</p>');
       var referenceNote = $(".upload-label small", customForm);
       if (referenceNote) referenceNote.innerHTML = 'Reference photos are not uploaded with this request. Email them to <a href="mailto:' + escapeHtml(CFG.email || "") + '">' + escapeHtml(CFG.email || "the atelier") + '</a> after payment.';
       protectRequestForm(customForm);
+      var wantedSize = new URLSearchParams(location.search).get("size");
+      if (wantedSize && customForm.elements.idea && !customForm.elements.idea.value) customForm.elements.idea.value = "My size: " + wantedSize.slice(0, 300) + "\n";
       var inspiredBy = new URLSearchParams(location.search).get("inspiration");
       var reference = works.find(function (item) { return item.name === inspiredBy; });
       if (reference) {
@@ -1695,7 +2576,7 @@
     }
     if (new URLSearchParams(location.search).get("payment") === "returned" && (bookingForm || customForm)) {
       var activeMessage = $(".form-message", bookingForm || customForm);
-      if (activeMessage) activeMessage.textContent = "You returned from checkout. Payment is being verified; check your online account for the updated request status.";
+      if (activeMessage) activeMessage.textContent = "You returned from checkout. Your payment is being verified and the atelier will be in touch.";
     }
   }
   function setupSignupPopup() {
@@ -1704,7 +2585,7 @@
     var root = $("#modal-root");
     var seenKey = "crystal_signup_seen_v2";
     if (!root || sessionStorage.getItem(seenKey)) return;
-    var markup = '<div class="signup-pop" id="signup-pop" hidden><section class="signup-pop-card" role="dialog" aria-modal="true" aria-labelledby="pop-title"><button class="pop-close" aria-label="Close" type="button">×</button><span class="pop-gem">✧</span><p class="eyebrow">A LITTLE NOTE FROM US</p><h2 id="pop-title">Save a little room<br><em>for sparkle.</em></h2><p>Sign up for new designs, lovely studio moments and first peeks at our next creations.</p><a class="button" href="signup.html">Sign up for atelier notes <span>↗</span></a></section></div>';
+    var markup = '<div class="signup-pop" id="signup-pop" hidden><section class="signup-pop-card" role="dialog" aria-modal="true" aria-labelledby="pop-title"><button class="pop-close" aria-label="Close" type="button">×</button><span class="pop-gem">✧</span><p class="eyebrow">OUR NEWSLETTER</p><h2 id="pop-title">Join our<br><em>newsletter.</em></h2><p>Get new designs, studio moments and first peeks at our next creations.</p><a class="button" href="signup.html">Sign up for newsletter <span>↗</span></a></section></div>';
     root.insertAdjacentHTML("beforeend", markup);
     var modal = $("#signup-pop", root);
     var close = function () { modal.hidden = true; document.body.classList.remove("modal-open"); };
@@ -1746,9 +2627,9 @@
       return result;
     }
     var hero = merge(homeDefaults.hero, stored.hero);
-    hero.slides = homeDefaults.hero.slides.map(function (fallback, index) {
-      var supplied = stored.hero && Array.isArray(stored.hero.slides) ? stored.hero.slides[index] : null;
-      return merge(fallback, supplied);
+    var suppliedSlides = stored.hero && Array.isArray(stored.hero.slides) && stored.hero.slides.length ? stored.hero.slides : homeDefaults.hero.slides;
+    hero.slides = suppliedSlides.slice(0, 10).map(function (slide, index) {
+      return merge(homeDefaults.hero.slides[index] || { image: "", alt: "", caption: "" }, slide);
     });
     var intro = merge(homeDefaults.intro, stored.intro);
     var wornSparkle = merge(homeDefaults.wornSparkle, stored.wornSparkle);
@@ -1762,11 +2643,83 @@
       if (result.image && result.images.indexOf(result.image) === -1) result.images.unshift(result.image);
       return result;
     });
-    return { hero: hero, intro: intro, wornSparkle: wornSparkle };
+    var sections = {};
+    Object.keys(homeDefaults.sections).forEach(function (key) {
+      var supplied = (stored.sections && stored.sections[key]) || {};
+      sections[key] = merge(homeDefaults.sections[key], supplied);
+      var builtIn = builtInCollections[["bloom", "glow", "harmattan"].indexOf(key)];
+      var renamed = collectionThemes.filter(function (theme) { return theme.slug === builtIn.slug; })[0];
+      if (sections[key].label === "Explore " + builtIn.name && renamed) sections[key].label = "Explore " + renamed.name;
+      sections[key].media = Array.isArray(supplied.media) ? supplied.media.filter(function (source) { return typeof source === "string" && source; }) : [];
+    });
+    var panels = homeDefaults.panels.map(function (defaults, index) {
+      var supplied = (Array.isArray(stored.panels) && stored.panels[index]) || {};
+      var panel = merge(defaults, supplied);
+      panel.images = Array.isArray(supplied.images) ? supplied.images.filter(function (source) { return typeof source === "string" && source; }) : [];
+      return panel;
+    });
+    return { panels: panels, panelButton: merge(homeDefaults.panelButton, stored.panelButton), hero: hero, intro: intro, wornSparkle: wornSparkle, sections: sections, ready: merge(homeDefaults.ready, stored.ready), best: merge(homeDefaults.best, stored.best), pathway: merge(homeDefaults.pathway, stored.pathway), quote: merge(homeDefaults.quote, stored.quote) };
   }
   function validStoryImageSource(source) {
     return !/^(javascript|file|http):/i.test(source)
-      && (!/^data:/i.test(source) || /^data:image\/jpeg;base64,/i.test(source));
+      && (!/^data:/i.test(source) || /^data:(image\/jpeg|video\/mp4|video\/webm);base64,/i.test(source));
+  }
+  function isVideoSource(source) {
+    return /^data:video\//i.test(source || "") || /\.(mp4|webm)(?:[?#].*)?$/i.test(source || "");
+  }
+  // Videos only download once they are close to the screen.
+  var videoWatcher = null;
+  function startVideo(video, source) {
+    video.autoplay = true;
+    video.setAttribute("autoplay", "");
+    video.src = source;
+    var playing = video.play && video.play();
+    if (playing && playing.catch) playing.catch(function () {});
+  }
+  function playWhenNear(video, source) {
+    if (!window.IntersectionObserver) { startVideo(video, source); return; }
+    if (!videoWatcher) videoWatcher = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        videoWatcher.unobserve(entry.target);
+        startVideo(entry.target, entry.target.dataset.src);
+      });
+    }, { rootMargin: "200px" });
+    video.preload = "none";
+    video.dataset.src = source;
+    videoWatcher.observe(video);
+  }
+  function videoElement(source, label, className) {
+    var video = document.createElement("video");
+    video.muted = video.loop = video.playsInline = true;
+    ["muted", "loop", "playsinline"].forEach(function (name) { video.setAttribute(name, ""); });
+    playWhenNear(video, source);
+    if (label) video.setAttribute("aria-label", label);
+    if (className) video.className = className;
+    return video;
+  }
+  function videoize(root) {
+    if (!root) return;
+    $$("img", root).forEach(function (image) {
+      var source = image.getAttribute("src");
+      if (isVideoSource(source)) image.replaceWith(videoElement(source, image.alt, image.className));
+    });
+  }
+  function applyHomeSections(content) {
+    function at(path) { return path.split(".").reduce(function (value, part) { return value && value[part]; }, content); }
+    $$("[data-home-text]").forEach(function (element) { element.innerHTML = brandTextMarkup(at(element.dataset.homeText) || ""); });
+    $$("[data-home-href]").forEach(function (link) {
+      var href = at(link.dataset.homeHref);
+      if (href && validSiteLink(href)) link.href = href;
+    });
+    $$("[data-home-bg]").forEach(function (section) {
+      var source = at(section.dataset.homeBg);
+      var old = section.querySelector(":scope > .section-video");
+      if (old) old.remove();
+      var usable = !!source && validStoryImageSource(source) && isVideoSource(source);
+      section.classList.toggle("has-section-video", usable);
+      if (usable) section.insertBefore(videoElement(source, "", "section-video"), section.firstChild);
+    });
   }
   function validHomeVideoSource(source) {
     return !/^(javascript|file|http|data):/i.test(source)
@@ -1788,14 +2741,9 @@
       var overlaps = heroRect.top < headerRect.bottom && heroRect.bottom > headerRect.top;
       if (!overlaps) {
         headerElement.classList.remove("hero-underlay");
-        headerElement.style.removeProperty("--hero-glass-progress");
-        headerElement.style.removeProperty("--hero-glass-alpha");
         return;
       }
-      var progress = Math.max(0, Math.min(1, (headerRect.bottom - heroRect.top) / Math.max(1, headerRect.height)));
       headerElement.classList.add("hero-underlay");
-      headerElement.style.setProperty("--hero-glass-progress", progress.toFixed(3));
-      headerElement.style.setProperty("--hero-glass-alpha", (0.1 + (1 - progress) * 0.8).toFixed(3));
     }
     function scheduleUpdate() {
       if (scheduled) return;
@@ -1822,6 +2770,7 @@
     controls.innerHTML = available.map(function (_, index) {
       return '<button type="button" class="hero-slide-dot" data-slide-index="' + index + '" aria-label="Show look ' + (index + 1) + '"></button>';
     }).join("");
+    videoize(host);
     var figures = $$(".hero-slide", host);
     var dots = $$(".hero-slide-dot", controls);
     function paint() {
@@ -1861,8 +2810,8 @@
     var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (available.length > 1 && !reduceMotion) {
       host._slideTimer = window.setInterval(function () {
-        if (!paused) moveTo(current + 1);
-      }, 4800);
+        if (!document.hidden) moveTo(current + 1);
+      }, slideInterval);
     }
   }
   function applyHomeContent() {
@@ -1892,7 +2841,7 @@
     var introVisuals = $("[data-home-intro-visuals]");
     if (introVisuals) {
       introVisuals.innerHTML = content.hero.slides.filter(function (slide) {
-        return slide.image && validStoryImageSource(slide.image);
+        return slide.image && validStoryImageSource(slide.image) && !isVideoSource(slide.image);
       }).map(function (slide, index) {
         return '<img src="' + escapeHtml(slide.image) + '" alt="" style="animation-delay:-' + (index * 5) + 's">';
       }).join("");
@@ -1948,8 +2897,134 @@
         toggleInspiration(button.dataset.save);
       });
     });
+    videoize(worn);
+    applyHomeSections(content);
     setupWornCarousel();
     setupHomeSlideshow(content.hero.slides);
+    setupPanels(content.panels, content.panelButton);
+    setupClickableSections(content);
+  }
+  // Three side-by-side panels. On small screens they take turns, one after another.
+  var panelTimers = [];
+  function panelPictures(panel, index, href) {
+    if (panel.images.length) return panel.images.filter(validStoryImageSource);
+    function pictures(list) {
+      var found = [];
+      list.forEach(function (item) {
+        [item.image].concat(item.images || []).forEach(function (source) {
+          if (source && validStoryImageSource(source) && !isVideoSource(source) && found.indexOf(source) === -1) found.push(source);
+        });
+      });
+      return found;
+    }
+    var theme = collectionThemes.filter(function (entry) { return href === entry.page; })[0];
+    var all = pictures(theme ? works.filter(function (item) { return item.category === theme.category; }) : works);
+    if (!all.length) all = pictures(works);
+    var start = all.length ? index % all.length : 0;
+    return all.slice(start).concat(all.slice(0, start));
+  }
+  function setupPanels(panels, button) {
+    var host = $("[data-panels]");
+    if (!host) return;
+    panelTimers.forEach(window.clearInterval);
+    panelTimers.forEach(window.clearTimeout);
+    panelTimers = [];
+    var href = validSiteLink(button.href) ? button.href : "women.html";
+    host.innerHTML = panels.map(function (panel, index) {
+      var useVideo = panel.mode === "video" && panel.video && validStoryImageSource(panel.video) && isVideoSource(panel.video);
+      var media = useVideo
+        ? '<video muted loop playsinline preload="none" data-panel-src="' + escapeHtml(panel.video) + '" aria-hidden="true"></video>'
+        : panelPictures(panel, index, href).map(function (source, i) {
+          return '<img' + (i ? "" : ' class="on"') + ' src="' + escapeHtml(source) + '" alt="" loading="lazy">';
+        }).join("");
+      return '<a class="look-panel' + (index ? "" : " is-current") + '" href="' + escapeHtml(href) + '" tabindex="-1" aria-hidden="true">' + media + '</a>';
+    }).join("") + '<a class="look-panels-button" href="' + escapeHtml(href) + '">' + escapeHtml(button.label) + '</a>';
+    videoize(host);
+    var cards = $$(".look-panel", host);
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var narrow = window.matchMedia("(max-width:760px)");
+    var current = 0, visible = !window.IntersectionObserver, ticks = 0;
+    function play(video) {
+      if (!video) return;
+      if (!video.getAttribute("src")) video.src = video.dataset.panelSrc || video.src;
+      video.muted = true;
+      var playing = video.play && video.play();
+      if (playing && playing.catch) playing.catch(function () {});
+    }
+    function step(card) {
+      var pictures = $$("img", card);
+      if (pictures.length < 2) return false;
+      var at = pictures.findIndex(function (image) { return image.classList.contains("on"); });
+      pictures[at].classList.remove("on");
+      pictures[(at + 1) % pictures.length].classList.add("on");
+      return true;
+    }
+    function show(next) {
+      current = next;
+      ticks = 0;
+      cards.forEach(function (card, i) {
+        card.classList.toggle("is-current", i === current);
+        var video = $("video", card);
+        if (!video) return;
+        video.loop = !narrow.matches;
+        if (!visible || (narrow.matches && i !== current)) video.pause();
+        else { if (narrow.matches) { try { video.currentTime = 0; } catch (error) {} } play(video); }
+      });
+    }
+    cards.forEach(function (card) {
+      var video = $("video", card);
+      if (video) video.addEventListener("ended", function () { if (narrow.matches) show((current + 1) % cards.length); });
+    });
+    if (!still) panelTimers.push(window.setInterval(function () {
+      if (document.hidden || !visible) return;
+      if (!narrow.matches) { cards.forEach(step); return; }
+      var card = cards[current];
+      var video = $("video", card);
+      ticks += 1;
+      if (video) { if (ticks >= 10 || video.error) show((current + 1) % cards.length); return; }
+      if (ticks >= Math.max(Math.min($$("img", card).length, 3), 1)) { show((current + 1) % cards.length); return; }
+      step(card);
+    }, slideInterval));
+    if (window.IntersectionObserver) new IntersectionObserver(function (entries) {
+      visible = entries[0].isIntersecting;
+      show(current);
+    }, { threshold: 0.15 }).observe(host);
+    else show(0);
+    if (narrow.addEventListener) narrow.addEventListener("change", function () { show(0); });
+  }
+  // A click anywhere on a home section, outside its own buttons and cards, opens that section's page.
+  var sectionLinks = [];
+  function setupClickableSections(content) {
+    sectionLinks = [
+      [".hero", content.hero.primaryHref],
+      [".intro", "story.html"],
+      ['.home-featured [data-section="bloom"]', content.sections.bloom.href],
+      [".home-collection", content.sections.glow.href],
+      ['.home-featured [data-section="harmattan"]', content.sections.harmattan.href],
+      [".ready-ship", content.ready.moreHref],
+      [".worn-sparkle", content.wornSparkle.linkHref],
+      [".pathway", content.pathway.buttonHref],
+      [".quote-band", "story.html"]
+    ];
+    sectionLinks.forEach(function (entry) {
+      var node = $(entry[0]);
+      if (!node) return;
+      var target = node.closest("section") || node;
+      target.classList.add("clickable-section");
+      target.dataset.sectionHref = validSiteLink(entry[1]) ? entry[1] : "women.html";
+    });
+    if (setupClickableSections.ready) return;
+    setupClickableSections.ready = true;
+    var start = null;
+    document.addEventListener("pointerdown", function (event) { start = { x: event.clientX, y: event.clientY + window.scrollY }; }, true);
+    document.addEventListener("click", function (event) {
+      var section = event.target.closest(".clickable-section");
+      if (!section || event.defaultPrevented || event.button !== 0) return;
+      if (event.target.closest("a, button, input, select, textarea, label, article, figure[data-worn-gallery], [role=button], .worn-carousel-controls, .carousel-dots, .hero-slider-controls")) return;
+      if (start && Math.abs(event.clientX - start.x) + Math.abs(event.clientY + window.scrollY - start.y) > 10) return;
+      if (String(window.getSelection())) return;
+      window.location.href = section.dataset.sectionHref;
+    });
   }
   function applyStoryContent() {
     if (document.body.dataset.page !== "story") return;
@@ -2243,6 +3318,7 @@
         price: hasProductPrice(item) ? Number(item.price) : null,
         salePrice: salePrice(item),
         fulfillmentStatus: productFulfillmentStatus(item, accessories.indexOf(item) !== -1),
+        quantity: item.quantity === null || item.quantity === undefined || String(item.quantity).trim() === "" ? null : Math.max(0, Math.floor(Number(item.quantity)) || 0),
         image: item.image || ""
       };
     });
@@ -2304,9 +3380,7 @@
     if (kind === "order" && ["shipped", "delivered", "cancelled"].indexOf(item.status) !== -1) return "";
     if (kind === "consultation" && ["completed", "cancelled"].indexOf(item.status) !== -1) return "";
     var heading = kind === "order" ? "Request order cancellation" : "Request consultation cancellation";
-    var policy = kind === "order"
-      ? "Request within 24 hours of payment for a full refund. After 24 hours, cancellation may be approved without a refund. Orders can’t be cancelled after shipment."
-      : "Cancel within 24 hours of payment for a full refund. After 24 hours, the fee is non-refundable. Requests are reviewed by the atelier.";
+    var policy = notice(kind === "order" ? "orderCancel" : "consultationCancel");
     return '<details class="cancellation-request"><summary>' + heading + '</summary><p>' + policy + '</p><form data-cancellation-request="' + kind + '" data-cancellation-id="' + escapeHtml(item.id) + '"><label>Reason<textarea name="reason" rows="2" maxlength="500" required></textarea></label><button class="admin-btn" type="submit">Send cancellation request</button><span class="form-message" aria-live="polite"></span></form></details>';
   }
   function adminCancellationMarkup(kind, item) {
@@ -2454,7 +3528,7 @@
     root.innerHTML = '<div class="account-loading" role="status">Loading your online account…</div>';
     return Promise.all([
       loadSupabaseAccountData(),
-      supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, image, quantity, unit_price, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false }),
+      supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, image, quantity, unit_price, line_total, size), order_status_history(status, created_at)").order("created_at", { ascending: false }),
       supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, preferred_date, preferred_time, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false })
     ]).then(function (results) {
       if (results[1].error) throw results[1].error;
@@ -2480,7 +3554,7 @@
             : '<p class="account-order-payment">Payment pending</p>';
         return '<article class="account-order-card"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><ul class="account-order-items">' + items.map(function (item) {
           var image = item.image ? '<img class="order-item-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name) + '" loading="lazy">' : '<span class="order-item-image order-item-image-empty" aria-hidden="true"></span>';
-          return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
+          return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + (item.size ? '<small class="order-item-fulfillment">Size: ' + escapeHtml(item.size) + '</small>' : '') + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + cancellationDetailsMarkup("order", order) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
       }).join("") + '</div>' : '<p class="empty-state">Your order history will appear here after you place an order.</p>';
       var consultationMarkup = consultations.length ? consultations.map(function (consultation) {
@@ -2488,10 +3562,12 @@
         var dateText = consultation.preferred_date ? " · " + escapeHtml(consultation.preferred_date) + (consultation.preferred_time ? " · " + escapeHtml(consultation.preferred_time) : "") : "";
         return '<article class="account-order-card"><div class="account-order-heading"><h3>' + escapeHtml(consultation.request_type === "fitting" ? "Fitting" : "Custom design") + ' · ' + escapeHtml(consultation.status.replace(/_/g, " ")) + '</h3><time>' + escapeHtml(formatDate(consultation.created_at)) + '</time></div><p>' + method + dateText + '</p><p>Consultation payment: ' + (consultation.payment_status === "paid" ? (consultation.payment_provider === "paystack" ? "Paystack · " : consultation.payment_provider === "wise" ? "Wise · " : "Flutterwave · ") + escapeHtml(formatPaymentAmount(consultation.payment_amount, consultation.payment_currency)) : consultation.payment_status === "refunded" ? "Refund recorded" : "Pending") + '</p>' + cancellationDetailsMarkup("consultation", consultation) + '</article>';
       }).join("") : '<p class="empty-state">Your consultation requests will appear here after payment.</p>';
-      var paymentNotice = new URLSearchParams(location.search).get("payment") === "returned"
+      var paymentNotice = new URLSearchParams(location.search).get("payment") === "returned" && paymentReturn().cancelled
+        ? '<p class="account-error" role="alert">Your payment was not completed.</p>'
+        : new URLSearchParams(location.search).get("payment") === "returned"
         ? '<p class="checkout-note" role="status">Checkout returned to the site. Payment is being verified; your order or consultation will update after confirmation. <button class="text-link" id="refresh-payment-status" type="button">Refresh status</button></p>'
         : "";
-      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ONLINE ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(customerName.split(" ")[0]) + '.</em></h1><p>Your bag, saved inspiration and order updates sync with your account.</p></div><button class="admin-btn" id="supabase-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a><a class="text-link" href="#cart-section">View your bag · <span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span></a></div>' + customerProfileMarkup(profile, supabaseUser.email) + paymentNotice + (supabaseAccountError ? '<p class="account-error" role="alert">' + escapeHtml(supabaseAccountError) + '</p>' : '') + '<section class="account-cart" id="cart-section"><div class="section-heading"><div><p class="eyebrow">YOUR BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span> items</span></div>' + cartRowsMarkup(supabaseCartRows) + (supabaseCartRows.length ? '<form class="checkout-form" id="checkout-form"><h3>Delivery details</h3><div class="form-pair"><label>Name<input name="name" autocomplete="name" value="' + escapeHtml(profile.full_name || customerName) + '" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" value="' + escapeHtml(profile.phone || "") + '" required></label></div><label>Delivery address<textarea name="address" rows="3" autocomplete="street-address" required>' + escapeHtml([profile.street_address, profile.city, profile.region, profile.postal_code, profile.country].filter(Boolean).join(", ")) + '</textarea></label>' + paymentMethodsMarkup() + '<p class="checkout-note">Choose Flutterwave or Paystack for secure payment. Paystack is available in NGN only; Wise will be enabled after Wise Platform access is connected. Prices use current exchange rates and checkout charges in ' + escapeHtml(selectedCurrency) + '.</p><button class="button" type="submit">Pay and place order <span>↗</span></button><p class="form-message" aria-live="polite"></p></form>' : '') + '</section><section class="account-orders"><div class="section-heading"><div><p class="eyebrow">YOUR PURCHASES</p><h2>Order history</h2></div><span class="collection-count">' + orders.length + (orders.length === 1 ? " order" : " orders") + '</span></div>' + orderMarkup + '</section><section class="account-consultations"><div class="section-heading"><div><p class="eyebrow">YOUR APPOINTMENTS</p><h2>Consultations</h2></div><span class="collection-count">' + consultations.length + (consultations.length === 1 ? " request" : " requests") + '</span></div>' + consultationMarkup + '</section><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Liked inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
+      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ONLINE ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(customerName.split(" ")[0]) + '.</em></h1><p>Your bag, saved inspiration and order updates sync with your account.</p></div><button class="admin-btn" id="supabase-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a><a class="text-link" href="#cart-section">View your bag · <span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span></a></div>' + customerProfileMarkup(profile, supabaseUser.email) + paymentNotice + (supabaseAccountError ? '<p class="account-error" role="alert">' + escapeHtml(supabaseAccountError) + '</p>' : '') + '<section class="account-cart" id="cart-section"><div class="section-heading"><div><p class="eyebrow">YOUR BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(supabaseCartRows) + '</span> items</span></div>' + cartRowsMarkup(supabaseCartRows) + (supabaseCartRows.length ? '<form class="checkout-form" id="checkout-form"><h3>Delivery details</h3><div class="form-pair"><label>Name<input name="name" autocomplete="name" value="' + escapeHtml(profile.full_name || customerName) + '" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" value="' + escapeHtml(profile.phone || "") + '" required></label></div><label>Delivery address<textarea name="address" rows="3" autocomplete="street-address" required>' + escapeHtml([profile.street_address, profile.city, profile.region, profile.postal_code, profile.country].filter(Boolean).join(", ")) + '</textarea></label>' + paymentMethodsMarkup() + '<p class="checkout-note">Choose Flutterwave or Paystack for secure payment. Paystack is available in NGN only. Prices use current exchange rates and checkout charges in ' + escapeHtml(selectedCurrency) + '.</p><button class="button" type="submit">Pay and place order <span>↗</span></button><p class="form-message" aria-live="polite"></p></form>' : '') + '</section><section class="account-orders"><div class="section-heading"><div><p class="eyebrow">YOUR PURCHASES</p><h2>Order history</h2></div><span class="collection-count">' + orders.length + (orders.length === 1 ? " order" : " orders") + '</span></div>' + orderMarkup + '</section><section class="account-consultations"><div class="section-heading"><div><p class="eyebrow">YOUR APPOINTMENTS</p><h2>Consultations</h2></div><span class="collection-count">' + consultations.length + (consultations.length === 1 ? " request" : " requests") + '</span></div>' + consultationMarkup + '</section><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Liked inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
       var checkoutAddress = $('textarea[name="address"]', root);
       if (checkoutAddress) checkoutAddress.outerHTML = checkoutAddressMarkup(profile);
       var refreshPaymentStatus = $("#refresh-payment-status", root);
@@ -2528,6 +3604,10 @@
       var message = $(".form-message", form);
       var submit = $('button[type="submit"]', form);
       if (!supabaseCartRows.length) { message.textContent = "Your bag is empty."; return; }
+      if (supabaseCartRows.some(function (row) { return needsSize(row.product_id); })) {
+        message.innerHTML = 'Choose a size for every outfit first: <a href="account.html#cart-section">set sizes in checkout</a>.';
+        return;
+      }
       var checkoutWindow = window.open("about:blank", "_blank");
       submit.disabled = true;
       message.textContent = "Preparing your secure checkout…";
@@ -2539,21 +3619,22 @@
           p_items: supabaseCartRows.map(function (row) { return { product_id: row.product_id, quantity: Number(row.quantity) }; }),
           p_customer_name: String(data.get("name") || "").trim(),
           p_phone: String(data.get("phone") || "").trim(),
-          p_shipping_address: formatDeliveryAddress(data)
+          p_shipping_address: withSizes(formatDeliveryAddress(data), supabaseCartRows.map(function (row) { return row.product_id; }))
         });
       orderPromise.then(function (result) {
         if (result.error) throw result.error;
         pendingOrderId = result.data;
         return supabaseClient.functions.invoke("create-payment", {
-          body: { kind: "order", order_id: pendingOrderId, currency: selectedCurrency, provider: provider }
+          body: Object.assign({ kind: "order", order_id: pendingOrderId, currency: selectedCurrency }, paymentChoice(provider))
         });
       }).then(function (result) {
         if (result.error) throw result.error;
         if (!result.data || !result.data.checkout_url) throw new Error("The payment provider did not return a checkout link.");
+        rememberPayment("order", result.data);
         if (checkoutWindow) {
           checkoutWindow.opener = null;
           checkoutWindow.location.href = result.data.checkout_url;
-          message.textContent = "Complete payment of " + formatPaymentAmount(result.data.amount, result.data.currency) + " with " + (provider === "paystack" ? "Paystack" : "Flutterwave") + " in the new window.";
+          message.textContent = "Complete payment of " + formatPaymentAmount(result.data.amount, result.data.currency) + " with " + (provider === "paystack" ? "Paystack" : provider === "card" ? "your card" : "Flutterwave") + " in the new window.";
         } else {
           window.location.assign(result.data.checkout_url);
         }
@@ -2567,107 +3648,283 @@
       });
     });
   }
+  function orderableRows() {
+    return currentCartRows().filter(function (row) {
+      var item = productById(row.product_id);
+      return item && hasProductPrice(item);
+    });
+  }
+  function needsSize(id) {
+    return works.some(function (item) { return item.id === id; }) && !sizeFor(id);
+  }
+  function lineSizeMarkup(item) {
+    if (!needsSize(item.id)) return sizeMarkup(item.id);
+    var sizes = productSizes(item);
+    if (!sizes.length) sizes = ["XS", "S", "M", "L", "XL"];
+    return '<span class="line-size"><select data-line-size="' + escapeHtml(item.id) + '" aria-label="Size for ' + escapeHtml(item.name) + '"><option value="">Choose size</option>' + sizes.map(function (size) { return "<option>" + escapeHtml(size) + "</option>"; }).join("") + '</select><button type="button" data-line-custom="' + escapeHtml(item.id) + '">Customize size</button></span>';
+  }
+  function guestCheckoutMarkup() {
+    var rows = orderableRows();
+    var countries = window.CRYSTAL_COUNTRIES || {};
+    var summary = rows.map(function (row) {
+      var item = productById(row.product_id);
+      if (!item) return "";
+      var id = escapeHtml(row.product_id);
+      return '<li><span class="summary-image">' + (item.image ? '<img src="' + escapeHtml(item.image) + '" alt="">' : "") + '<b>' + Number(row.quantity) + '</b></span><span class="summary-name">' + escapeHtml(item.name) + lineSizeMarkup(item) + '<span class="summary-controls"><button type="button" data-cart-change="-1" data-cart-product="' + id + '" aria-label="Fewer">−</button><button type="button" data-cart-change="1" data-cart-product="' + id + '" aria-label="More">+</button><button type="button" data-cart-remove="' + id + '">Remove</button></span></span><span class="summary-price">' + formatPrice(effectiveProductPrice(item) * Number(row.quantity)) + '</span></li>';
+    }).join("");
+    if (!rows.length) return '<section class="checkout-empty"><h1>Your bag is empty.</h1><a class="button" href="women.html">Explore the collection <span>↗</span></a></section>';
+    function input(name, label, auto, required, type) {
+      return '<input name="' + name + '" type="' + (type || "text") + '" placeholder="' + label + '" aria-label="' + label + '" autocomplete="' + auto + '"' + (required ? " required" : "") + '>';
+    }
+    var countryOptions = Object.keys(countries).map(function (name) { return '<option' + (name === "Nigeria" ? " selected" : "") + ">" + escapeHtml(name) + "</option>"; }).join("");
+    var total = formatPrice(cartSubtotal(rows));
+    var gpay = '<button class="gpay-button" type="submit" value="googlepay">Google Pay</button>';
+    var express = supabaseUser ? gpay : gpay + '<a class="checkout-signin" href="account.html#sign-in">Check out with shop</a>';
+    return '<section class="checkout" id="cart-section"><form class="checkout-form"><a class="text-link checkout-continue" href="women.html">← Continue shopping</a><p class="checkout-express">Express checkout</p><div class="express-row">' + express + '</div><p class="checkout-or"><span>OR</span></p><h2>Contact</h2>' + input("email", "Email", "email", true, "email") + input("phone", "Phone number", "tel", true, "tel").replace("<input ", '<input pattern="[0-9+\\(\\) .\\-]{7,20}" title="Enter a phone number with at least 7 digits" ') + '<h2>Delivery</h2><div class="checkout-pair">' + input("first_name", "First name", "given-name", true) + input("last_name", "Last name", "family-name", true) + '</div><select name="country" aria-label="Country" autocomplete="country-name" required>' + (countryOptions || "<option>Nigeria</option>") + '</select>' + input("street_address", "Address", "street-address", true) + input("landmark", "Apartment, suite or landmark (optional)", "address-line2") + '<div class="checkout-trio">' + input("city", "City", "address-level2", true) + '<span class="state-field"></span>' + input("postal_code", "Postal code (optional)", "postal-code") + '</div><h2>Shipping method</h2><p class="shipping-option"><span>' + notice("shippingNotice") + '</span><b>' + notice("shippingLabel") + '</b></p>' + paymentMethodsMarkup() + '<label class="save-choice billing-choice"><input type="checkbox" name="same_billing" checked> Use shipping address as billing address</label><textarea name="billing_address" rows="3" maxlength="400" placeholder="Billing address" aria-label="Billing address" autocomplete="billing street-address" hidden></textarea><label class="save-choice"><input type="checkbox" name="save_details"> Save my address and measurements for next time</label><p class="saved-note" data-checkout-saved hidden></p><div data-auth-turnstile></div><div class="pay-row"><button class="checkout-pay" type="submit">Pay now</button>' + gpay + '</div><p class="secure-note">' + notice("paymentNote") + '</p><p class="form-message" aria-live="polite"></p></form><aside class="checkout-summary"><ul>' + summary + '</ul><div class="discount-row"><input type="text" id="discount-code" placeholder="Discount code" aria-label="Discount code" maxlength="40"><button type="button" id="discount-apply">Apply</button></div><small class="discount-note" aria-live="polite"></small><p><span>Subtotal · ' + cartItemCount(rows) + (cartItemCount(rows) === 1 ? ' item' : ' items') + '</span><span>' + total + '</span></p><p><span>Shipping &amp; duties</span><span>' + notice("shippingLabel") + '</span></p><p class="checkout-total"><span>Total</span><span>' + total + '</span></p>' + policyDropdown() + '</aside></section>';
+  }
+  // Google's own script draws the official Google Pay button and logo. The plain button stays if it can't load.
+  var googlePayScript = null;
+  function loadGooglePay() {
+    if (window.google && window.google.payments) return Promise.resolve();
+    if (!googlePayScript) googlePayScript = new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "https://pay.google.com/gp/p/js/pay.js";
+      script.async = true;
+      script.onload = resolve;
+      script.onerror = function () { googlePayScript = null; reject(new Error("Google Pay did not load.")); };
+      document.head.appendChild(script);
+    });
+    return googlePayScript;
+  }
+  function brandGooglePayButtons(form) {
+    var plain = $$(".gpay-button", form);
+    loadGooglePay().then(function () {
+      var client = new window.google.payments.api.PaymentsClient({ environment: "TEST" });
+      plain.forEach(function (button) {
+        var holder = document.createElement("div");
+        holder.className = "gpay-official";
+        holder.appendChild(client.createButton({
+          buttonColor: "black",
+          buttonType: "pay",
+          buttonSizeMode: "fill",
+          onClick: function () { if (!button.disabled) form.requestSubmit(button); }
+        }));
+        button.after(holder);
+        button.hidden = true;
+      });
+    }).catch(function () {});
+  }
+  function setupGuestCheckout(root) {
+    var form = $(".checkout-form", root);
+    if (!form) return;
+    brandGooglePayButtons(form);
+    var saved = savedProfile().address;
+    var draft = {};
+    try { draft = JSON.parse(window.sessionStorage.getItem("crystal_checkout_draft")) || {}; } catch (error) { draft = {}; }
+    try { window.localStorage.removeItem("crystal_checkout_draft"); } catch (error) {}
+    if (!Object.keys(draft).length && saved) draft = saved;
+    function showStates(value) {
+      var states = (window.CRYSTAL_COUNTRIES || {})[form.elements.country.value] || [];
+      $(".state-field", form).innerHTML = states.length
+        ? '<select name="region" aria-label="State or region" autocomplete="address-level1" required><option value="">State / region</option>' + states.map(function (state) { return "<option>" + escapeHtml(state) + "</option>"; }).join("") + "</select>"
+        : '<input name="region" placeholder="State / region (optional)" aria-label="State or region" autocomplete="address-level1">';
+      if (value) form.elements.region.value = value;
+    }
+    if (supabaseUser && supabaseProfile && !draft.street_address && supabaseProfile.street_address) {
+      ["street_address", "landmark", "city", "region", "postal_code", "country"].forEach(function (field) { if (supabaseProfile[field]) draft[field] = supabaseProfile[field]; });
+    }
+    function fill(name) { if (form.elements[name] && draft[name]) form.elements[name].value = draft[name]; }
+    fill("country");
+    showStates(draft.region);
+    Object.keys(draft).forEach(function (name) { if (name !== "country" && name !== "region") fill(name); });
+    if (supabaseUser) {
+      var profile = supabaseProfile || {};
+      var names = String(profile.full_name || "").split(" ");
+      var known = { email: supabaseUser.email, phone: profile.phone, first_name: names[0], last_name: names.slice(1).join(" ") };
+      Object.keys(known).forEach(function (field) { if (known[field] && !form.elements[field].value) form.elements[field].value = known[field]; });
+    }
+    form.elements.country.addEventListener("change", function () { showStates(); });
+    $$("[data-line-size]", root).forEach(function (select) {
+      select.addEventListener("change", function () {
+        if (!select.value) return;
+        setSize(select.dataset.lineSize, select.value);
+        updateCartBadge();
+        renderAccount();
+      });
+    });
+    $$("[data-line-custom]", root).forEach(function (button) {
+      button.addEventListener("click", function () { openItem(button.dataset.lineCustom, false); });
+    });
+    if (supabaseUser) {
+      form.elements.email.value = supabaseUser.email || "";
+      form.elements.email.readOnly = true;
+    }
+    var codeInput = $("#discount-code", root);
+    var codeNote = $(".discount-note", root);
+    function applyCode() {
+      var code = codeInput.value.trim().toUpperCase();
+      codeInput.value = code;
+      write("crystal_discount_code", code);
+      codeNote.textContent = code ? code + " added. It is checked and applied when you pay." : "";
+    }
+    codeInput.value = read("crystal_discount_code", "") || "";
+    if (codeInput.value) applyCode();
+    $("#discount-apply", root).addEventListener("click", applyCode);
+    codeInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { event.preventDefault(); applyCode(); } });
+    var sameBilling = form.elements.same_billing;
+    function showBilling() {
+      form.elements.billing_address.hidden = sameBilling.checked;
+      form.elements.billing_address.required = !sameBilling.checked;
+    }
+    sameBilling.checked = !form.elements.billing_address.value;
+    showBilling();
+    sameBilling.addEventListener("change", showBilling);
+    var saveBox = form.elements.save_details;
+    var savedNote = $("[data-checkout-saved]", form);
+    saveBox.checked = !!saved;
+    if (saved) {
+      savedNote.textContent = savedProfile().measurements ? "✓ Your saved address is filled in, and your measurements are saved." : "✓ Your saved address is filled in.";
+      savedNote.hidden = false;
+    }
+    function keepDetails() {
+      var values = {};
+      new FormData(form).forEach(function (value, name) { if (["paymentProvider", "cf-turnstile-response", "save_details", "same_billing"].indexOf(name) === -1) values[name] = value; });
+      try { window.sessionStorage.setItem("crystal_checkout_draft", JSON.stringify(values)); } catch (error) {}
+      if (!saveBox.checked) return;
+      saveProfile("address", values);
+      var custom = currentCartRows().map(function (row) { return sizeFor(row.product_id); }).filter(function (size) { return size.indexOf("Custom") === 0; })[0];
+      if (custom) saveProfile("measurements", custom);
+      savedNote.textContent = (savedProfile().measurements ? "✓ Address and measurements" : "✓ Address") + " saved on this device for next time.";
+      savedNote.hidden = false;
+    }
+    form.addEventListener("input", keepDetails);
+    form.addEventListener("change", keepDetails);
+    saveBox.addEventListener("change", function () {
+      if (saveBox.checked) return;
+      saveProfile("address", "");
+      saveProfile("measurements", "");
+      savedNote.textContent = "Saved details removed from this device.";
+      savedNote.hidden = false;
+    });
+    var captcha = setupAuthTurnstile(form);
+    var orderId = null, orderKey = "";
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var message = $(".form-message", form);
+      var buttons = $$('button[type="submit"]', form);
+      var data = new FormData(form);
+      var googlePay = !!(event.submitter && event.submitter.value === "googlepay");
+      var choice = googlePay ? { provider: "flutterwave", method: "googlepay" } : paymentChoice(String(data.get("paymentProvider")));
+      var discount = codeInput.value.trim().toUpperCase();
+      var email = String(data.get("email") || "").trim();
+      var name = (String(data.get("first_name") || "") + " " + String(data.get("last_name") || "")).trim();
+      var unsized = $("[data-line-size]", root);
+      if (unsized) {
+        message.textContent = "Choose a size for every outfit before paying.";
+        unsized.focus();
+        return;
+      }
+      var items = orderableRows().map(function (row) { return { product_id: row.product_id, quantity: Number(row.quantity), size: sizeFor(row.product_id) }; });
+      var order = { p_items: items, p_customer_name: name, p_phone: String(data.get("phone") || "").trim(), p_shipping_address: withSizes(formatDeliveryAddress(data), items.map(function (row) { return row.product_id; })) };
+      var billing = String(data.get("billing_address") || "").trim();
+      if (!sameBilling.checked && billing) order.p_shipping_address += "\nBilling address: " + billing;
+      var key = JSON.stringify(order);
+      var checkoutWindow = window.open("about:blank", "_blank");
+      var client;
+      buttons.forEach(function (button) { button.disabled = true; });
+      message.textContent = "Preparing your secure checkout…";
+      paymentClient(captcha).then(function (ready) {
+        client = ready;
+        if (orderId && key === orderKey) return { data: orderId };
+        return client.rpc("create_order", order);
+      }).then(function (result) {
+        if (result.error) throw result.error;
+        orderId = result.data;
+        orderKey = key;
+        return client.functions.invoke("create-payment", { body: Object.assign({ kind: "order", order_id: orderId, currency: selectedCurrency, email: email, discount_code: discount }, choice) });
+      }).then(function (result) {
+        openPaymentWindow(result, checkoutWindow, message, "order");
+      }).catch(function (error) {
+        if (checkoutWindow) checkoutWindow.close();
+        return paymentErrorMessage(error).then(function (detail) {
+          message.textContent = "We couldn’t start payment: " + detail + " You can also email " + (CFG.email || "the atelier") + " to order.";
+        });
+      }).then(function () {
+        buttons.forEach(function (button) { button.disabled = false; });
+      });
+    });
+  }
+  function renderGuestAccount(root) {
+    var hash = window.location.hash;
+    var returned = new URLSearchParams(location.search).get("payment") === "returned";
+    if (/^#(sign-in|supabase-(login|create)-form)$/.test(hash)) {
+      if (!backendDone && backendReady) {
+        root.innerHTML = '<div class="account-loading" role="status">Loading sign in…</div>';
+        backendReady.then(renderAccount);
+        return;
+      }
+      root.innerHTML = '<p class="checkout-back"><a class="text-link" href="account.html#cart-section">← Back to checkout</a></p>' + supabaseAccountAuthMarkup();
+      setupSupabaseAuthForms(root);
+      return;
+    }
+    if (returned) {
+      var back = paymentReturn();
+      var pending = read("crystal_pending_payment", null) || {};
+      var matches = !!back.ref && pending.ref === back.ref;
+      if (back.cancelled) {
+        root.innerHTML = '<section class="checkout-empty"><h1>Payment not completed.</h1><p>Your payment was cancelled or did not go through. Your bag is still saved.</p><a class="button" href="account.html#cart-section">Back to checkout <span>↗</span></a></section>';
+        return;
+      }
+      if (matches && pending.kind === "consultation") {
+        root.innerHTML = '<section class="checkout-empty"><h1>Thank you.</h1><p>Your consultation payment is being verified and the atelier will be in touch.</p><a class="button" href="index.html">Back to home <span>↗</span></a></section>';
+        return;
+      }
+      if (matches && pending.kind === "order") {
+        write(keys.cart, []);
+        write("crystal_discount_code", "");
+        updateCartBadge();
+      }
+      var bagLeft = currentCartRows().length;
+      root.innerHTML = '<section class="checkout-empty"><h1>Thank you.</h1><p>Your payment is being verified and the atelier will be in touch.</p>' + (bagLeft ? '<button class="button" type="button" id="clear-bag">Empty my bag</button>' : '<a class="button" href="women.html">Continue shopping <span>↗</span></a>') + '</section>';
+      var clearBag = $("#clear-bag", root);
+      if (clearBag) clearBag.addEventListener("click", function () {
+        write(keys.cart, []);
+        updateCartBadge();
+        history.replaceState(null, "", location.pathname);
+        renderAccount();
+      });
+      return;
+    }
+    if (hash === "#cart-section") {
+      root.innerHTML = guestCheckoutMarkup();
+      setupGuestCheckout(root);
+      return;
+    }
+    var saved = savedInspirationItems(currentInspiration());
+    var cards = savedInspirationCards(saved, "SAVED");
+    root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">SAVED ON THIS DEVICE</p><h1>My <em>inspiration.</em></h1></div></div>' + (cards ? '<div class="work-grid work-grid-wide">' + cards + '</div>' : '<p>Tap the heart on any piece to keep it here.</p>') + '</section>';
+    videoize(root);
+    renderCollectionEvents();
+  }
   function renderAccount() {
+    if (!renderAccount.watchingHash) {
+      renderAccount.watchingHash = true;
+      window.addEventListener("hashchange", function () { if ($("#account-root")) renderAccount(); });
+    }
     var root = $("#account-root");
     if (!root) return;
     if (passwordRecoveryActive && supabaseClient) {
       renderPasswordRecovery(root);
       return;
     }
-    if (supabaseUser && supabaseClient) {
+    if (supabaseUser && supabaseClient && window.location.hash === "#sign-in" && currentCartRows().length) {
+      history.replaceState(null, "", location.pathname + location.search + "#cart-section");
+    }
+    if (supabaseUser && supabaseClient && !(window.location.hash === "#cart-section" && !new URLSearchParams(location.search).get("payment"))) {
       renderSupabaseAccount(root);
       return;
     }
-    var account = currentAccount();
-    if (account) {
-      var saved = savedInspirationItems(currentInspiration());
-      var savedCount = saved.products.length + saved.wornLooks.length;
-      root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">YOUR ATELIER ACCOUNT</p><h1>Welcome, <em>' + escapeHtml(account.name.split(" ")[0]) + '.</em></h1><p>Your saved designs and finishing touches live here.</p></div><button class="admin-btn" id="account-signout" type="button">Sign out</button></div><div class="account-shortcuts"><a class="button" href="book.html">Book a fitting <span>↗</span></a><a class="text-link" href="design.html">Start a custom design <span>↗</span></a></div><section class="account-saved"><div class="section-heading"><div><p class="eyebrow">YOUR LITTLE COLLECTION</p><h2>Saved inspiration</h2></div><span class="collection-count">' + savedCount + (savedCount === 1 ? " saved piece" : " saved pieces") + '</span></div>' + (savedCount ? '<div class="work-grid">' + savedInspirationCards(saved, "SAVED FOR YOU") + '</div>' : '<p class="empty-state">You haven’t saved anything yet. Tap the heart on a look, design, or accessory to keep it here.</p>') + '</section></section>';
-      if (supabaseIsConfigured()) {
-        $(".account-shortcuts", root).insertAdjacentHTML("beforeend", '<a class="text-link" href="account.html">Sign in to online orders <span>↗</span></a>');
-      }
-      var localCartSection = document.createElement("section");
-      localCartSection.id = "cart-section";
-      localCartSection.className = "account-cart";
-      localCartSection.innerHTML = '<div class="section-heading"><div><p class="eyebrow">LOCAL PREVIEW BAG</p><h2>Items to order</h2></div><span class="collection-count"><span class="account-cart-count">' + cartItemCount(localCartRows()) + '</span> items</span></div>' + cartRowsMarkup(localCartRows()) + '<p class="account-local-note">This preview bag is saved only on this device. Sign in to an online account to place an order and sync order history.</p>';
-      $(".account-shortcuts", root).insertAdjacentElement("afterend", localCartSection);
-      $("#account-signout", root).addEventListener("click", function () {
-        clearLocalAccountSession();
-        renderAccount();
-      });
-      renderCollectionEvents();
-      return;
-    }
-    root.innerHTML = '<section class="account-auth"><div class="account-intro"><p class="eyebrow">LOCAL PREVIEW · THIS DEVICE ONLY</p><h1>Keep the pieces<br><em>that feel like you.</em></h1><p>Sign in to your preview account for saved inspiration on this device.</p><span>✧</span></div><div class="account-forms"><form class="paper-form" id="create-account-form"><p class="eyebrow">LOCAL PREVIEW ACCOUNT</p><h2>Create a preview account</h2><label>Your name<input name="name" autocomplete="name" required></label><label>Phone or WhatsApp <span>(optional)</span><input name="phone" type="tel" autocomplete="tel"></label><label>Email address<input name="email" type="email" autocomplete="email" required></label><label>Password <span>(at least 8 characters)</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button" type="submit">Create preview account <span>↗</span></button><p class="form-message" aria-live="polite"></p></form><form class="paper-form" id="login-form"><p class="eyebrow">LOCAL PREVIEW</p><h2>Sign in</h2><label>Email address<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button" type="submit">Sign in <span>↗</span></button><p class="form-message" aria-live="polite"></p></form><p class="account-local-note">Preview accounts, saved inspiration, and cart are stored only in this browser. Online orders require a Supabase account.</p></div></section>';
-    root.insertAdjacentHTML("afterbegin", supabaseAccountAuthMarkup());
-    setupSupabaseAuthForms(root);
-    var createForm = $("#create-account-form", root);
-    var loginForm = $("#login-form", root);
-    addRememberMeCheckbox(createForm, false);
-    addRememberMeCheckbox(loginForm, false);
-    createForm.addEventListener("submit", function (event) {
-      event.preventDefault();
-      var message = $(".form-message", createForm);
-      if (!window.crypto || !window.crypto.subtle || !window.TextEncoder) {
-        message.textContent = "Secure account sign-in is unavailable in this browser preview.";
-        return;
-      }
-      var data = new FormData(createForm);
-      var email = String(data.get("email") || "").trim().toLowerCase();
-      var accounts = getAccounts();
-      if (accounts.some(function (entry) { return entry.email === email; })) {
-        message.textContent = "An account already uses this email. Please sign in instead.";
-        return;
-      }
-      var salt = newPasswordSalt();
-      passwordHash(String(data.get("password") || ""), salt).then(function (hash) {
-        var account = {
-          id: "a-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-          name: String(data.get("name") || "").trim(),
-          phone: String(data.get("phone") || "").trim(),
-          email: email,
-          passwordSalt: salt,
-          passwordHash: hash,
-          inspiration: [],
-          createdAt: new Date().toISOString()
-        };
-        accounts.unshift(account);
-        if (!write(keys.accounts, accounts)) { message.textContent = "We couldn’t create an account in this browser. Check storage and try again."; return; }
-        if (!saveCustomer(account, "Account sign-up")) {
-          write(keys.accounts, accounts.filter(function (entry) { return entry.email !== email; }));
-          message.textContent = "We couldn’t save your account details. Please try again.";
-          return;
-        }
-        record("account_signup", "", email);
-        if (!finishAccountAccess(account, data.get("rememberMe") === "on")) message.textContent = "We couldn’t start your account session. Please try again.";
-      }).catch(function () {
-        message.textContent = "We couldn’t create your account in this browser. Please try again.";
-      });
-    });
-    [createForm, loginForm].forEach(function (form) {
-      $(".form-message", form).insertAdjacentHTML("beforebegin", '<div class="google-auth-divider"><span>or</span></div><button class="google-auth-button" type="button" data-google-auth><span class="google-auth-mark" aria-hidden="true">G</span>Continue with Google</button>');
-      $(".google-auth-button", form).addEventListener("click", function () {
-        $(".form-message", form).textContent = "Google sign-in will be connected when secure account services are set up.";
-      });
-    });
-    loginForm.addEventListener("submit", function (event) {
-      event.preventDefault();
-      var message = $(".form-message", loginForm);
-      if (!window.crypto || !window.crypto.subtle || !window.TextEncoder) {
-        message.textContent = "Secure account sign-in is unavailable in this browser preview.";
-        return;
-      }
-      var data = new FormData(loginForm);
-      var email = String(data.get("email") || "").trim().toLowerCase();
-      var account = getAccounts().find(function (entry) { return entry.email === email; });
-      if (!account) { message.textContent = "We couldn’t find an account with that email."; return; }
-      passwordHash(String(data.get("password") || ""), account.passwordSalt).then(function (hash) {
-        if (hash !== account.passwordHash) { message.textContent = "That password doesn’t match this account."; return; }
-        if (!finishAccountAccess(account, data.get("rememberMe") === "on")) message.textContent = "We couldn’t start your account session. Please try again.";
-      }).catch(function () {
-        message.textContent = "We couldn’t sign you in from this browser. Please try again.";
-      });
-    });
+    renderGuestAccount(root);
   }
 
   function formatDate(value) {
@@ -2686,6 +3943,10 @@
     setupGitHubPublisher(root);
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="catalog">Products</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-catalog" hidden></section>');
+    $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="collections">Collections</button>');
+    root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-collections" hidden></section>');
+    $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="legal">Legal</button>');
+    root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-legal" hidden></section>');
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="orders">Orders</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-orders" hidden></section>');
     setAdminAccess(false);
@@ -2695,6 +3956,8 @@
     renderStoryEditor();
     renderHomeEditor();
     renderCatalogEditor();
+    renderLegalEditor();
+    renderCollectionsEditor();
     $$(".admin-tab", root).forEach(function (tab) {
       tab.addEventListener("click", function () {
         if (!githubToken && tab.dataset.tab !== "orders") return;
@@ -2750,6 +4013,19 @@
     var form = $("#product-form", host);
     form.elements.kind.value = activeKind;
     form.elements.kind.parentNode.hidden = true;
+    if (activeKind === "design") {
+      var categoryInput = form.elements.category;
+      var picker = document.createElement("select");
+      picker.name = "category";
+      picker.required = true;
+      var choices = collectionThemes.map(function (theme) { return [theme.category, theme.name]; });
+      works.forEach(function (item) {
+        if (item.category && !choices.some(function (choice) { return choice[0] === item.category; })) choices.push([item.category, item.category]);
+      });
+      picker.innerHTML = choices.map(function (choice) { return '<option value="' + escapeHtml(choice[0]) + '">' + escapeHtml(choice[1]) + "</option>"; }).join("");
+      categoryInput.parentNode.firstChild.textContent = "Collection";
+      categoryInput.replaceWith(picker);
+    }
     var oldMainImageField = form.elements.image.parentNode;
     var oldGalleryField = $(".product-extra-images", form);
     var imageManager = document.createElement("div");
@@ -2839,6 +4115,13 @@
     var homeCollectionField = document.createElement("label");
     homeCollectionField.className = "product-new-field";
     homeCollectionField.dataset.productField = "design";
+    var bestField = document.createElement("label");
+    bestField.className = "product-new-field";
+    var bestInput = document.createElement("input");
+    bestInput.type = "checkbox";
+    bestInput.name = "bestSeller";
+    bestField.appendChild(bestInput);
+    bestField.appendChild(document.createTextNode(" Show in Best sellers on the home page"));
     var homeCollectionInput = document.createElement("input");
     homeCollectionInput.type = "checkbox";
     homeCollectionInput.name = "showOnHome";
@@ -2861,7 +4144,7 @@
     editorGrid.className = "product-editor-sections";
     editorGrid.innerHTML = "";
     editorGrid.appendChild(editorSection("Basics", [editorFields.kind, editorFields.name, editorFields.category], "product-editor-basics"));
-    editorGrid.appendChild(editorSection("Pricing and availability", [priceCurrencyField, editorFields.price, salePriceField, sizesField, quantityField, fulfillmentField, isNewField], "product-editor-pricing"));
+    editorGrid.appendChild(editorSection("Pricing and availability", [priceCurrencyField, editorFields.price, salePriceField, sizesField, quantityField, fulfillmentField, isNewField, bestField], "product-editor-pricing"));
     editorGrid.appendChild(editorSection("Details", [editorFields.recipient, homeCollectionField, editorFields.type, editorFields.tagline, editorFields.description], "product-editor-details"));
     editorGrid.appendChild(editorSection("Pictures", [imageManager], "product-editor-pictures"));
     function updateImageRows() {
@@ -3086,7 +4369,8 @@
         sizes: sizes,
         quantity: quantity,
         fulfillmentStatus: String(data.get("fulfillmentStatus") || (kind === "accessory" ? "ready_to_ship" : "made_to_order")),
-        isNew: data.get("isNew") === "on"
+        isNew: data.get("isNew") === "on",
+        bestSeller: data.get("bestSeller") === "on"
       };
       if (kind === "design") {
         item.recipient = String(data.get("recipient") || "").trim();
@@ -3140,6 +4424,7 @@
         form.elements.quantity.value = item.quantity === null || item.quantity === undefined ? "" : item.quantity;
         fulfillmentSelect.value = productFulfillmentStatus(item, parts[0] === "accessory");
         form.elements.isNew.checked = item.isNew === true;
+        form.elements.bestSeller.checked = item.bestSeller === true;
         form.elements.tagline.value = item.tagline || "";
         form.elements.description.value = item.description || "";
         submit.innerHTML = 'Save changes <span>↗</span>';
@@ -3253,7 +4538,7 @@
       return syncCatalogToSupabase();
     }).then(function () {
       return Promise.all([
-        supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, customer_email, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, image, quantity, line_total), order_status_history(status, created_at)").order("created_at", { ascending: false }),
+        supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, customer_email, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, image, quantity, line_total, size), order_status_history(status, created_at)").order("created_at", { ascending: false }),
         supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, customer_name, customer_email, phone, preferred_date, preferred_time, details, fee_ngn, payment_provider, payment_currency, payment_amount, payment_status, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false }),
         supabaseClient.from("site_settings").select("value").eq("key", "consultation_fee_ngn").single(),
         supabaseClient.rpc("admin_list_customers"),
@@ -3318,7 +4603,7 @@
       var cards = orders.map(function (order) {
         var items = (order.order_items || []).map(function (item) {
           var image = item.image ? '<img class="order-item-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name) + '" loading="lazy">' : '<span class="order-item-image order-item-image-empty" aria-hidden="true"></span>';
-          return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
+          return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + (item.size ? '<small class="order-item-fulfillment">Size: ' + escapeHtml(item.size) + '</small>' : '') + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("");
         var history = (order.order_status_history || []).map(function (entry) {
           return '<li>' + escapeHtml(orderStatusLabel(entry.status)) + ' · ' + escapeHtml(formatDate(entry.created_at)) + '</li>';
@@ -3516,8 +4801,30 @@
       return '<label class="story-admin-field">' + escapeHtml(label) + control + '</label>';
     }
     function imageEditor(path, source, label) {
-      return '<div class="home-admin-image" data-home-image-editor><div class="story-admin-image-preview"><img data-home-image-preview' + (source ? ' src="' + escapeHtml(source) + '"' : ' hidden') + ' alt=""><span data-home-image-empty' + (source ? ' hidden' : '') + '>Image preview</span></div><div class="story-admin-image-fields"><label>' + escapeHtml(label) + '<input type="text" data-home-image="' + path + '" value="' + escapeHtml(source) + '" placeholder="assets/photo.jpg"></label><div class="story-admin-image-actions"><button class="admin-btn" type="button" data-home-image-pick>Choose photo</button><input type="file" accept="image/*" data-home-image-file hidden></div></div></div>';
+      var video = isVideoSource(source);
+      return '<div class="home-admin-image" data-home-image-editor><div class="story-admin-image-preview"><img data-home-image-preview' + (source && !video ? ' src="' + escapeHtml(source) + '"' : ' hidden') + ' alt=""><video data-home-video-preview muted loop autoplay playsinline' + (video ? ' src="' + escapeHtml(source) + '"' : ' hidden') + '></video><span data-home-image-empty' + (source ? ' hidden' : '') + '>Photo or video preview</span></div><div class="story-admin-image-fields"><label>' + escapeHtml(label) + '<input type="text" data-home-image="' + path + '" value="' + escapeHtml(source) + '" placeholder="assets/photo.jpg or assets/clip.mp4"></label><div class="story-admin-image-actions"><button class="admin-btn" type="button" data-home-image-pick>Choose photo or video</button><input type="file" accept="image/*,video/mp4,video/webm" data-home-image-file hidden></div></div></div>';
     }
+    function videoField(path, source) { return imageEditor(path, source, "Section video (optional, MP4 or WebM)"); }
+    function slideMarkup(slide, index) {
+      return '<details class="story-admin-group" data-slide' + (index === 0 ? " open" : "") + '><summary>Slideshow item ' + (index + 1) + '</summary><div class="story-admin-group-content"><div class="story-admin-fields"><label class="story-admin-field">Description<input type="text" data-slide-field="alt" value="' + escapeHtml(slide.alt) + '"></label><label class="story-admin-field">Caption<input type="text" data-slide-field="caption" value="' + escapeHtml(slide.caption) + '"></label></div>' + imageEditor("", slide.image, "Slide photo or video") + '<button class="admin-btn" type="button" data-slide-remove>Remove slide</button></div></details>';
+    }
+    function stripItem(source) {
+      return '<div data-strip-item>' + imageEditor("", source, "Photo or video") + '<button class="admin-btn" type="button" data-strip-remove>Remove</button></div>';
+    }
+    function group(title, inner) { return '<details class="story-admin-group"><summary>' + title + '</summary><div class="story-admin-group-content">' + inner + '</div></details>'; }
+    function stripGroup(key, title) {
+      var section = content.sections[key];
+      return group(title + " banner", '<div class="story-admin-fields">' + field("sections." + key + ".label", "Button label", section.label) + field("sections." + key + ".href", "Button link", section.href) + '</div><p class="catalog-help">Add your own photos or videos for this banner. Leave it empty to show collection pictures automatically.</p><div data-strip="' + key + '">' + section.media.map(stripItem).join("") + '</div><button class="admin-btn" type="button" data-strip-add="' + key + '">Add photo or video</button>');
+    }
+    var panelGroup = group("Three displays (under “In a nutshell”)", '<p class="catalog-help">One collection shown three ways with one button. The button link picks the collection (for example midnight-glow.html or spring-bloom.html). With no pictures added, that collection’s pictures show automatically.</p><div class="story-admin-fields">' + field("panelButton.label", "Button label", content.panelButton.label) + field("panelButton.href", "Button link (collection page)", content.panelButton.href) + '</div>' + content.panels.map(function (panel, i) {
+      var path = "panels." + i + ".";
+      return '<div class="home-admin-panel-editor"><h3>Display ' + (i + 1) + '</h3><div class="story-admin-fields"><label class="story-admin-field">Show<select data-home-field="' + path + 'mode"><option value="pictures">Pictures</option><option value="video"' + (panel.mode === "video" ? " selected" : "") + '>Video</option></select></label></div><div data-strip="panel' + i + '">' + panel.images.map(stripItem).join("") + '</div><button class="admin-btn" type="button" data-strip-add="panel' + i + '">Add picture</button>' + imageEditor(path + "video", panel.video, "Video (used when Show is Video, MP4 or WebM)") + '</div>';
+    }).join(""));
+    var extraGroups = panelGroup + stripGroup("bloom", "Spring Bloom") + stripGroup("glow", "Midnight Glow") + stripGroup("harmattan", "Golden Harmattan")
+      + group("Best sellers", '<p class="catalog-help">Tick “Best seller” on a product in the Products tab to feature it here. If none are ticked, the first available pieces show.</p><div class="story-admin-fields">' + field("best.eyebrow", "Section label", content.best.eyebrow) + field("best.title", "Headline", content.best.title) + field("best.titleAccent", "Highlighted headline", content.best.titleAccent) + field("best.intro", "Introduction", content.best.intro, true) + '</div>')
+      + group("Ready to ship", '<p class="catalog-help">The pieces here are products marked “Ready to ship” in the Products tab.</p><div class="story-admin-fields">' + field("ready.eyebrow", "Section label", content.ready.eyebrow) + field("ready.title", "Headline", content.ready.title) + field("ready.titleAccent", "Highlighted headline", content.ready.titleAccent) + field("ready.intro", "Introduction", content.ready.intro, true) + field("ready.moreLabel", "Link label", content.ready.moreLabel) + field("ready.moreHref", "Link", content.ready.moreHref) + '</div>' + videoField("ready.video", content.ready.video))
+      + group("Dream it · custom design", '<div class="story-admin-fields">' + field("pathway.eyebrow", "Section label", content.pathway.eyebrow) + field("pathway.title", "Headline", content.pathway.title) + field("pathway.titleAccent", "Highlighted headline", content.pathway.titleAccent) + field("pathway.intro", "Introduction", content.pathway.intro, true) + field("pathway.buttonLabel", "Button label", content.pathway.buttonLabel) + field("pathway.buttonHref", "Button link", content.pathway.buttonHref) + '</div>' + videoField("pathway.video", content.pathway.video))
+      + group("Quote", '<div class="story-admin-fields">' + field("quote.line", "First line", content.quote.line) + field("quote.before", "Second line start", content.quote.before) + field("quote.accent", "Highlighted words", content.quote.accent) + field("quote.after", "Second line end", content.quote.after) + '</div>' + videoField("quote.video", content.quote.video));
     function lookAngleMarkup(lookIndex, imageIndex, source) {
       return '<div class="home-admin-look-angle" data-home-look-angle>' + imageEditor("wornSparkle.looks." + lookIndex + ".images." + imageIndex, source, "Photo angle " + (imageIndex + 1)) + '<button class="admin-btn home-admin-look-angle-remove" type="button" data-home-look-angle-remove>Remove angle</button></div>';
     }
@@ -3526,10 +4833,8 @@
       while (angles.length < 2) angles.push("");
       return '<article class="home-admin-look" data-home-look><div class="home-admin-look-heading"><h3>Worn look ' + (index + 1) + '</h3><button class="admin-btn" type="button" data-home-look-remove>Remove look</button></div><div class="story-admin-fields"><input type="hidden" data-home-field="wornSparkle.looks.' + index + '.id" value="' + escapeHtml(look.id) + '">' + field("wornSparkle.looks." + index + ".name", "Person or look name", look.name) + field("wornSparkle.looks." + index + ".detail", "Occasion / caption", look.detail) + field("wornSparkle.looks." + index + ".alt", "Photo description", look.alt) + '</div>' + imageEditor("wornSparkle.looks." + index + ".image", look.image, "Look photograph") + '<div class="home-admin-look-angles" data-home-look-angles>' + angles.map(function (source, angleIndex) { return lookAngleMarkup(index, angleIndex + 1, source); }).join("") + '</div><button class="admin-btn" type="button" data-home-look-add-angle>+ Add photo angle</button></article>';
     }
-    var slideEditors = content.hero.slides.map(function (slide, index) {
-      return '<details class="story-admin-group"' + (index === 0 ? " open" : "") + '><summary>Slideshow image ' + (index + 1) + '</summary><div class="story-admin-group-content"><div class="story-admin-fields">' + field("hero.slides." + index + ".alt", "Image description", slide.alt) + field("hero.slides." + index + ".caption", "Image caption", slide.caption) + '</div>' + imageEditor("hero.slides." + index + ".image", slide.image, "Slide photograph") + '</div></details>';
-    }).join("");
-    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">MAKE THE FIRST IMPRESSION YOURS</p><h2>Edit the homepage</h2><p class="catalog-help">Manage the five-image hero slideshow, intro video and Worn in Sparkle features. Image and video uploads are added to the repository when you publish.</p><form id="home-editor-form" class="story-admin-form"><details class="story-admin-group" open><summary>Hero words and calls to action</summary><div class="story-admin-group-content"><div class="story-admin-fields">' +
+    var slideEditors = content.hero.slides.map(slideMarkup).join("");
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">MAKE THE FIRST IMPRESSION YOURS</p><h2>Edit the homepage</h2><p class="catalog-help">Every homepage section is here, and each can take a video (MP4 or WebM, up to 15 MB). Uploads are added to the repository when you publish.</p><form id="home-editor-form" class="story-admin-form"><details class="story-admin-group" open><summary>Hero words and calls to action</summary><div class="story-admin-group-content"><div class="story-admin-fields">' +
       field("hero.eyebrow", "Eyebrow", content.hero.eyebrow) +
       field("hero.title", "Headline", content.hero.title) +
       field("hero.titleAccent", "Highlighted headline", content.hero.titleAccent) +
@@ -3537,7 +4842,7 @@
       field("hero.primaryHref", "Main button link", content.hero.primaryHref) +
       field("hero.secondaryLabel", "Second button", content.hero.secondaryLabel) +
       field("hero.secondaryHref", "Second button link", content.hero.secondaryHref) +
-      '</div></div></details><details class="story-admin-group"><summary>Automated slideshow · 5 images</summary><div class="story-admin-group-content home-admin-slides">' + slideEditors + '</div></details><details class="story-admin-group"><summary>Intro video and wording</summary><div class="story-admin-group-content"><div class="story-admin-fields">' +
+      '</div></div></details><details class="story-admin-group"><summary>Top slideshow</summary><div class="story-admin-group-content home-admin-slides"><div data-slides>' + slideEditors + '</div><button class="admin-btn" type="button" data-slide-add>Add a slide</button></div></details><details class="story-admin-group"><summary>Intro video and wording</summary><div class="story-admin-group-content"><div class="story-admin-fields">' +
       field("intro.eyebrow", "Section label", content.intro.eyebrow) +
       field("intro.title", "Headline", content.intro.title) +
       field("intro.titleAccent", "Highlighted headline", content.intro.titleAccent) +
@@ -3548,24 +4853,31 @@
       field("wornSparkle.intro", "Optional introduction", content.wornSparkle.intro, true) +
       field("wornSparkle.linkLabel", "Button label", content.wornSparkle.linkLabel) +
       field("wornSparkle.linkHref", "Button link", content.wornSparkle.linkHref) +
-      '</div><div class="home-admin-looks" data-home-looks>' + content.wornSparkle.looks.map(lookMarkup).join("") + '</div><button class="admin-btn home-admin-add-look" type="button" data-home-look-add>Add a worn look</button></div></details><div class="product-form-actions"><button class="button" type="submit">Publish homepage changes <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+      '</div><div class="home-admin-looks" data-home-looks>' + content.wornSparkle.looks.map(lookMarkup).join("") + '</div><button class="admin-btn home-admin-add-look" type="button" data-home-look-add>Add a worn look</button>' + videoField("wornSparkle.video", content.wornSparkle.video) + '</div></details>' + extraGroups + '<div class="product-form-actions"><button class="button" type="submit">Publish homepage changes <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
     var form = $("#home-editor-form", host);
     var message = $(".home-save-message", form);
+    form.insertAdjacentHTML("afterbegin", '<details class="story-admin-group" data-button-texts open><summary>Homepage button text</summary><div class="story-admin-group-content"><div class="story-admin-fields"></div></div></details>');
+    var buttonFields = $("[data-button-texts] .story-admin-fields", form);
+    [["hero.primaryLabel", "Top: main button"], ["hero.secondaryLabel", "Top: second link"], ["panelButton.label", "Three displays button"], ["sections.bloom.label", "First banner button"], ["sections.glow.label", "Second banner button"], ["sections.harmattan.label", "Third banner button"], ["ready.moreLabel", "Ready to ship: view more"], ["wornSparkle.linkLabel", "Worn looks button"], ["pathway.buttonLabel", "Custom design button"]].forEach(function (entry) {
+      var input = $('[data-home-field="' + entry[0] + '"]', form);
+      if (!input) return;
+      var label = input.closest("label");
+      label.firstChild.textContent = entry[1];
+      buttonFields.appendChild(label);
+    });
     function updateImagePreview(editor) {
-      var input = $("[data-home-image]", editor);
+      var source = $("[data-home-image]", editor).value.trim();
       var preview = $("[data-home-image-preview]", editor);
+      var clip = $("[data-home-video-preview]", editor);
       var emptyPreview = $("[data-home-image-empty]", editor);
-      var source = input.value.trim();
-      if (source && validStoryImageSource(source)) {
-        preview.src = source;
-        preview.hidden = false;
-        emptyPreview.hidden = true;
-      } else {
-        preview.removeAttribute("src");
-        preview.hidden = true;
-        emptyPreview.hidden = false;
-        emptyPreview.textContent = source ? "Preview unavailable" : "Image preview";
-      }
+      var usable = !!source && validStoryImageSource(source);
+      var video = usable && isVideoSource(source);
+      preview.hidden = !usable || video;
+      clip.hidden = !video;
+      if (usable && !video) preview.src = source; else preview.removeAttribute("src");
+      if (video) clip.src = source; else clip.removeAttribute("src");
+      emptyPreview.hidden = usable;
+      emptyPreview.textContent = source ? "Preview unavailable" : "Photo or video preview";
     }
     function bindImageEditors(root) {
       $$("[data-home-image-editor]", root).forEach(function (editor) {
@@ -3582,8 +4894,20 @@
         fileInput.onchange = function () {
           var file = fileInput.files && fileInput.files[0];
           if (!file) return;
+          if (/^video\/(mp4|webm)$/.test(file.type) && file.size <= 15 * 1024 * 1024) {
+            var reader = new FileReader();
+            reader.onload = function () {
+              input.value = String(reader.result || "");
+              updateImagePreview(editor);
+              message.textContent = "Video ready. Publish the homepage changes to keep it.";
+            };
+            reader.onerror = function () { message.textContent = "The selected video could not be read."; };
+            reader.readAsDataURL(file);
+            fileInput.value = "";
+            return;
+          }
           if (file.type.indexOf("image/") !== 0) {
-            message.textContent = "Choose an image file for this homepage photo.";
+            message.textContent = "Choose a photo, or an MP4/WebM video up to 15 MB.";
             fileInput.value = "";
             return;
           }
@@ -3612,6 +4936,26 @@
       bindImageEditors(looks.lastElementChild);
     };
     form.onclick = function (event) {
+      var slideAdd = event.target.closest("[data-slide-add]");
+      var stripAdd = event.target.closest("[data-strip-add]");
+      if (slideAdd) {
+        var slides = $("[data-slides]", form);
+        if (slides.children.length >= 10) { message.textContent = "You can show up to ten slides."; return; }
+        slides.insertAdjacentHTML("beforeend", slideMarkup({ image: "", alt: "", caption: "" }, slides.children.length));
+        slides.lastElementChild.open = true;
+        bindImageEditors(slides.lastElementChild);
+        return;
+      }
+      if (stripAdd) {
+        var strip = $('[data-strip="' + stripAdd.dataset.stripAdd + '"]', form);
+        strip.insertAdjacentHTML("beforeend", stripItem(""));
+        bindImageEditors(strip.lastElementChild);
+        return;
+      }
+      var dropSlide = event.target.closest("[data-slide-remove]");
+      if (dropSlide) { dropSlide.closest("[data-slide]").remove(); return; }
+      var dropStrip = event.target.closest("[data-strip-remove]");
+      if (dropStrip) { dropStrip.closest("[data-strip-item]").remove(); return; }
       var addAngle = event.target.closest("[data-home-look-add-angle]");
       if (addAngle) {
         var look = addAngle.closest("[data-home-look]");
@@ -3683,6 +5027,7 @@
         setPath(updated, input.dataset.homeField, input.value.trim());
       });
       var invalidImage = false;
+      (updated.panels || []).forEach(function (panel) { panel.video = ""; });
       $$("[data-home-image]", form).forEach(function (input) {
         var source = input.value.trim();
         if (source && !validStoryImageSource(source)) {
@@ -3690,7 +5035,16 @@
           input.focus();
           return;
         }
-        setPath(updated, input.dataset.homeImage, source);
+        if (input.dataset.homeImage) setPath(updated, input.dataset.homeImage, source);
+      });
+      updated.hero.slides = $$("[data-slide]", form).map(function (row) {
+        return { image: $("[data-home-image]", row).value.trim(), alt: $('[data-slide-field="alt"]', row).value.trim(), caption: $('[data-slide-field="caption"]', row).value.trim() };
+      }).filter(function (slide) { return slide.image; });
+      $$("[data-strip]", form).forEach(function (strip) {
+        var sources = $$("[data-home-image]", strip).map(function (input) { return input.value.trim(); }).filter(Boolean);
+        var panel = /^panel(\d)$/.exec(strip.dataset.strip);
+        if (panel) updated.panels[Number(panel[1])].images = sources;
+        else updated.sections[strip.dataset.strip].media = sources;
       });
       if (invalidImage) {
         message.textContent = "Use a site asset path, HTTPS image URL, or uploaded image.";
@@ -3709,6 +5063,10 @@
       updated.intro.video = videoSource;
       if (!validSiteLink(updated.hero.primaryHref) || !validSiteLink(updated.hero.secondaryHref) || !validSiteLink(updated.wornSparkle.linkHref)) {
         message.textContent = "Button links must use a site path or a secure HTTPS URL.";
+        return;
+      }
+      if (!validSiteLink(updated.panelButton.href)) {
+        message.textContent = "The collection button link must use a site path or a secure HTTPS URL.";
         return;
       }
       message.textContent = "Publishing homepage changes to GitHub…";
@@ -3979,11 +5337,16 @@
       accessories = catalog.accessories;
     }
     normalizeAccessoryImages();
+    collectionThemes = getCollections();
+    applyCollectionHeading();
     applyHomeContent();
     applyStoryContent();
     setupCommerceEvents();
     header();
     footer();
+    renderLegalPage();
+    applyLegalNotices();
+    setupCardGalleries();
     renderCollection();
     setupForms();
     setupHeroHeaderGlass();
@@ -3993,23 +5356,99 @@
     setupSignupPopup();
     setupStoryMotion();
   }
+  function hasStoredSession() {
+    try {
+      return [window.localStorage, window.sessionStorage].some(function (store) {
+        return Object.keys(store).some(function (key) { return /^sb-.+-auth-token/.test(key); });
+      });
+    } catch (error) { return false; }
+  }
+  function restoreCachedRates() {
+    try {
+      var preferred = localStorage.getItem(currencyPreferenceKey);
+      var cached = read("crystal_rates", null);
+      if (cached && cached.rates && Date.now() - cached.at < 86400000) {
+        exchangeRates = cached.rates;
+        ratesFromCache = true;
+      }
+      if (supportedCurrencies.indexOf(preferred) === -1 || preferred === "NGN") return true;
+      if (!exchangeRates[preferred]) return false;
+      selectedCurrency = preferred;
+    } catch (error) {}
+    return true;
+  }
+  // Pages show straight away; only signed-in, account sign-in and admin views wait for the online service.
+  function mustWaitForBackend() {
+    var page = document.body.dataset.page;
+    var ratesReady = restoreCachedRates();
+    return !ratesReady || page === "admin" || hasStoredSession()
+      || /^#(sign-in|supabase-)|access_token=|type=recovery/.test(window.location.hash)
+      || /[?&]code=/.test(window.location.search);
+  }
+  function applyLiveStock() {
+    if (!supabaseClient) return Promise.resolve();
+    return Promise.resolve(supabaseClient.from("store_products").select("id, quantity").eq("is_active", true)).then(function (result) {
+      var rows = result && Array.isArray(result.data) ? result.data : [];
+      var changed = false;
+      rows.forEach(function (row) {
+        if (row.quantity === null || row.quantity === undefined) return;
+        var item = productById(row.id);
+        if (item && Number(item.quantity) !== Number(row.quantity)) { item.quantity = Number(row.quantity); changed = true; }
+      });
+      if (changed) renderCollection();
+    }).catch(function () {});
+  }
+  function refreshAfterBackend() {
+    applyLiveStock();
+    $$(".currency-option").forEach(function (option) {
+      var currency = option.getAttribute("data-currency");
+      option.disabled = currency !== "NGN" && !exchangeRates[currency];
+    });
+    $$("[data-fee]").forEach(function (fee) { fee.textContent = formatPrice(consultationFeeNgn); });
+    if (supabaseUser) {
+      updateCartBadge();
+      if (document.body.dataset.page === "account") renderAccount();
+    }
+  }
+  function prefetchOnIntent() {
+    var done = {};
+    function prefetch(event) {
+      var link = event.target.closest && event.target.closest("a[href]");
+      if (!link || link.origin !== window.location.origin || !/\.html$/.test(link.pathname) || link.pathname === window.location.pathname || done[link.pathname]) return;
+      done[link.pathname] = true;
+      var hint = document.createElement("link");
+      hint.rel = "prefetch";
+      hint.href = link.pathname;
+      document.head.appendChild(hint);
+    }
+    document.addEventListener("pointerover", prefetch, { passive: true });
+    document.addEventListener("touchstart", prefetch, { passive: true });
+  }
+  function connectBackend() {
+    return initializeSupabase().catch(function (error) {
+      supabaseInitializationError = error.message || "Could not initialize Supabase.";
+      console.error("Could not initialize Supabase:", error);
+    }).then(function () {
+      return Promise.all([loadExchangeRates(), loadConsultationFee()]);
+    }).then(function () {
+      return syncLocalCartToSupabase().catch(function (error) {
+        supabaseAccountError = error.message || "The local bag could not be synced to your online account.";
+      });
+    }).then(function () {
+      backendDone = true;
+    });
+  }
   loadPublishedContent().catch(function (error) {
     publishedContentError = error.message;
     publishedContent = {};
     publishedContentLoaded = false;
     console.error("Could not load shared site content:", error);
   }).then(function () {
-    return initializeSupabase();
-  }).catch(function (error) {
-    supabaseInitializationError = error.message || "Could not initialize Supabase.";
-    console.error("Could not initialize Supabase:", error);
-  }).then(function () {
-    return Promise.all([loadExchangeRates(), loadConsultationFee()]);
-  }).then(function () {
-    return syncLocalCartToSupabase().catch(function (error) {
-      supabaseAccountError = error.message || "The local bag could not be synced to your online account.";
-    });
-  }).then(function () {
+    var wait = mustWaitForBackend();
+    backendReady = connectBackend();
+    prefetchOnIntent();
+    if (wait) return backendReady.then(initializeApp);
     initializeApp();
+    return backendReady.then(refreshAfterBackend);
   });
 }());
