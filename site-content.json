@@ -33,7 +33,16 @@
         ],
         "tagline": "The joy is in the details.",
         "description": "A playful, sculpted look made for dancing, celebrating, and feeling completely yourself.",
+        "price": null,
+        "salePrice": null,
+        "priceCurrency": "NGN",
+        "sizes": [],
+        "quantity": null,
+        "fulfillmentStatus": "made_to_order",
+        "isNew": false,
+        "bestSeller": true,
         "recipient": "her next beautiful beginning.",
+        "showOnHome": true,
         "relatedAccessories": [
           "ankara-scrunchies",
           "beaded-headwrap",
@@ -264,6 +273,27 @@
     }
   },
   "home": {
+    "panels": [
+      {
+        "mode": "pictures",
+        "video": "",
+        "images": []
+      },
+      {
+        "mode": "pictures",
+        "video": "",
+        "images": []
+      },
+      {
+        "mode": "pictures",
+        "video": "",
+        "images": []
+      }
+    ],
+    "panelButton": {
+      "label": "Discover the collection",
+      "href": "midnight-glow.html"
+    },
     "hero": {
       "eyebrow": "BUKOLA CRYSTAL ATELIER · LAGOS",
       "title": "Modern Femininity",
@@ -314,42 +344,149 @@
       "intro": "",
       "linkLabel": "Explore the collection",
       "linkHref": "women.html",
+      "video": "",
       "looks": [
         {
           "id": "atelier-muse",
           "name": "The Atelier Muse",
           "detail": "A custom look for her moment",
           "image": "assets/admin-upload-mwx1va7o-xampu0.jpg",
+          "alt": "A custom Bukola Crystal occasion look",
           "images": [
             "assets/admin-upload-mwx1va7o-xampu0.jpg",
             "assets/admin-upload-mwx1vbwv-io21ga.jpg"
-          ],
-          "alt": "A custom Bukola Crystal occasion look"
+          ]
         },
         {
           "id": "celebration-muse",
           "name": "The Celebration Muse",
           "detail": "Made to move, made to remember",
           "image": "assets/admin-upload-mwxun5a6-mpaptk.jpg",
+          "alt": "A colourful made-to-measure Bukola Crystal look",
           "images": [
             "assets/admin-upload-mwxun5a6-mpaptk.jpg",
             "assets/admin-upload-mwxun71l-cq7xfb.jpg"
-          ],
-          "alt": "A colourful made-to-measure Bukola Crystal look"
+          ]
         },
         {
           "id": "evening-muse",
           "name": "The Evening Muse",
           "detail": "A little sparkle, all her own",
           "image": "assets/admin-upload-mwxs3seu-l1htqf.jpg",
+          "alt": "An evening look from Bukola Crystal Atelier",
           "images": [
             "assets/admin-upload-mwxs3seu-l1htqf.jpg",
             "assets/admin-upload-mwxs3uye-3zgtsc.jpg"
-          ],
-          "alt": "An evening look from Bukola Crystal Atelier"
+          ]
         }
       ]
+    },
+    "sections": {
+      "bloom": {
+        "label": "Explore Spring Bloom",
+        "href": "spring-bloom.html",
+        "media": []
+      },
+      "glow": {
+        "label": "Explore Midnight Glow",
+        "href": "midnight-glow.html",
+        "media": []
+      },
+      "harmattan": {
+        "label": "Explore Golden Harmattan",
+        "href": "golden-harmattan.html",
+        "media": []
+      }
+    },
+    "ready": {
+      "eyebrow": "No waiting, just wear it",
+      "title": "Ready to",
+      "titleAccent": "ship.",
+      "intro": "Finished pieces from the atelier. Pick your favourite and add it to your bag.",
+      "moreLabel": "View more",
+      "moreHref": "accessories.html",
+      "video": ""
+    },
+    "best": {
+      "eyebrow": "Loved by our clients",
+      "title": "Best",
+      "titleAccent": "sellers.",
+      "intro": "The pieces everyone keeps coming back for."
+    },
+    "pathway": {
+      "eyebrow": "YOUR IDEA, BEAUTIFULLY REALISED",
+      "title": "Dream it.",
+      "titleAccent": "We’ll make it.",
+      "intro": "Bring us a feeling, a sketch, or that one picture you can’t stop thinking about. We’ll shape it into something that feels like you.",
+      "buttonLabel": "Start your custom design",
+      "buttonHref": "design.html",
+      "video": ""
+    },
+    "quote": {
+      "line": "“A dress is never just a dress.",
+      "before": "It’s",
+      "accent": "how you feeel",
+      "after": "when you walk in.”",
+      "video": ""
     }
   },
-  "captions": {}
+  "captions": {},
+  "legal": {
+    "shipping": {
+      "title": "Shipping & returns",
+      "text": "Delivery: orders are delivered 1–4 weeks from dispatch.\n\nCosts: shipping cost, customs duties, VAT and import fees are the client’s responsibility.\n\nSignature is required upon delivery.",
+      "highlight": "Returns are accepted within 24 HOURS OF DELIVERY ONLY.",
+      "after": "Items must be unused and in original condition. No exchanges.\n\nConsultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.\n\nTo request a return, email {email}."
+    },
+    "privacy": {
+      "title": "Privacy policy",
+      "text": "## What we collect\nThe details you give us when you order, book a fitting, send a design request or sign up: your name, email, phone number, delivery address, measurements, order details and anything you upload or write to us.\n\n## How we use it\nTo make and deliver your pieces, arrange fittings, answer you and, if you sign up, send you our newsletter.\n\n## Payments\nPayments are completed on the pages of our payment providers, Flutterwave and Paystack. Your card details are not stored by this website. The Google Pay button is loaded from Google.\n\n## Storage\nOnline orders and accounts are stored with our database provider, Supabase. Your bag, preferences and, if you choose to save them, your address and measurements are kept in your own browser.\n\n## Your choices\nTo see, correct or delete your information, email {email}.",
+      "highlight": "",
+      "after": ""
+    },
+    "terms": {
+      "title": "Terms & conditions",
+      "text": "## Orders\nPlease check your size and measurements before you pay. Customized pieces are made from the measurements you give us.\n\n## Prices\nPrices do not include shipping, customs duties, VAT or import fees, which are paid by the client.\n\n## Delivery and returns\nOur shipping and returns policy applies to every order.\n\n## Fittings and consultations\nConsultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.\n\n## Contact\nQuestions about these terms can be sent to {email}.",
+      "highlight": "",
+      "after": ""
+    },
+    "notices": {
+      "agreement": "By paying you agree to our {terms}, {privacy} and {shipping}.",
+      "shippingNotice": "Shipping, customs duties, VAT and import fees are paid by you",
+      "shippingLabel": "Not included",
+      "paymentNote": "Payment is completed securely with Flutterwave or Paystack.",
+      "consultationNote": "Payment is required to submit your request. Consultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.",
+      "feeWarning": "Consultation fees are refundable if you cancel within 24 hours of payment. After 24 hours they are non-refundable.",
+      "orderCancel": "Request within 24 hours of payment for a full refund. After 24 hours, cancellation may be approved without a refund. Orders can’t be cancelled after shipment.",
+      "consultationCancel": "Cancel within 24 hours of payment for a full refund. After 24 hours, the fee is non-refundable. Requests are reviewed by the atelier.",
+      "signupConsent": "I’d like to receive occasional atelier updates by email.",
+      "signupNote": "Just the lovely things. You can ask us to remove your details at any time."
+    }
+  },
+  "collections": [
+    {
+      "slug": "spring-bloom",
+      "name": "Spring Bloom",
+      "category": "Celebration",
+      "description": "Playful, joyful looks made for celebrating.",
+      "page": "spring-bloom.html",
+      "builtIn": true
+    },
+    {
+      "slug": "midnight-glow",
+      "name": "Midnight Glow",
+      "category": "Evening",
+      "description": "Evening pieces with a little sparkle after dark.",
+      "page": "midnight-glow.html",
+      "builtIn": true
+    },
+    {
+      "slug": "golden-harmattan",
+      "name": "Golden Harmattan",
+      "category": "Occasion",
+      "description": "Warm, graceful looks for the occasions you’ll remember.",
+      "page": "golden-harmattan.html",
+      "builtIn": true
+    }
+  ]
 }
