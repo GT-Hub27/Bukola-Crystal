@@ -1,0 +1,9 @@
+wrangler.jsonc
+.assetsignore
+supabase
+SUPABASE_SETUP.md
+config.toml
+Attached Element Context*
+*.md
+.git
+node_modules
