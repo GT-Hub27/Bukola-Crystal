@@ -1,0 +1,19 @@
+project_id = "bukola-crystal"
+
+[functions.exchange-rates]
+verify_jwt = false
+
+[functions.flutterwave-webhook]
+verify_jwt = false
+
+[functions.paystack-webhook]
+verify_jwt = false
+
+[functions.send-notifications]
+verify_jwt = false
+
+[functions.create-payment]
+verify_jwt = false
+
+[functions.publish-site]
+verify_jwt = false
