@@ -286,7 +286,7 @@
   "home": {
     "panels": [
       {
-        "mode": "pictures",
+        "mode": "video",
         "video": "",
         "images": []
       },
@@ -396,7 +396,9 @@
       "bloom": {
         "label": "Explore Spring Bloom",
         "href": "spring-bloom.html",
-        "media": []
+        "media": [
+          "assets/admin-upload-mxv2jy9l-soukpg.mp4"
+        ]
       },
       "glow": {
         "label": "Explore Midnight Glow",
