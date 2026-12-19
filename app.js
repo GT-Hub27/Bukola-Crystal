@@ -813,13 +813,16 @@
   function paymentMethodsMarkup() {
     var paystackUnavailable = selectedCurrency !== "NGN";
     var cardIcon = '<svg class="pay-card-icon" viewBox="0 0 36 24" aria-hidden="true"><rect x="1" y="1" width="34" height="22" rx="3" fill="#d9d5d2"/><rect x="1" y="5" width="34" height="5" fill="#5d5557"/><rect x="5" y="15" width="10" height="3" fill="#fff"/></svg>';
-    function option(value, name, note, extra) {
-      return '<label class="payment-method' + (value === "paystack" && paystackUnavailable ? " is-unavailable" : "") + '"><input type="radio" name="paymentProvider" value="' + value + '"' + (extra || "") + '>' + (value === "card" ? cardIcon : '<span class="pay-wordmark" aria-hidden="true">✧</span>') + '<span><b>' + name + '</b><small>' + note + '</small></span></label>';
+    // Only Paystack is switched on for now. The other methods stay visible but locked as "Coming soon".
+    function option(value, name, note, extra, soon) {
+      var classes = "payment-method" + (soon ? " is-coming-soon" : "") + (value === "paystack" && paystackUnavailable ? " is-unavailable" : "");
+      return '<label class="' + classes + '"><input type="radio" name="paymentProvider" value="' + value + '"' + (extra || "") + (soon ? " disabled" : "") + '>' + (value === "card" ? cardIcon : '<span class="pay-wordmark" aria-hidden="true">✧</span>') + '<span><b>' + name + '</b><small>' + (soon ? "Coming soon" : note) + '</small></span></label>';
     }
-    return '<fieldset class="payment-methods"><legend>Payment</legend><p class="payment-sub">All transactions are secure and encrypted.</p>' + option("card", "Credit card", "Visa · Mastercard · Verve", " checked") + option("flutterwave", "Flutterwave", "Card, bank transfer or USSD") + option("paystack", "Paystack", paystackUnavailable ? "NGN only" : "Secure NGN checkout", paystackUnavailable ? " disabled" : "") + '<p class="card-entry-note">🔒 When you tap Pay now, a secure payment window asks for your <b>card number, expiry date, security code and name on card</b>.</p></fieldset>' + termsLineMarkup();
+    return '<fieldset class="payment-methods"><legend>Payment</legend><p class="payment-sub">All transactions are secure and encrypted.</p>' + option("card", "Credit card", "Visa · Mastercard · Verve", "", true) + option("flutterwave", "Flutterwave", "Card, bank transfer or USSD", "", true) + option("paystack", "Paystack", paystackUnavailable ? "NGN only" : "Secure NGN checkout", paystackUnavailable ? " disabled" : " checked") + '<p class="card-entry-note">🔒 When you tap Pay now, a secure payment window asks for your <b>card number, expiry date, security code and name on card</b>.</p></fieldset>' + termsLineMarkup();
   }
-  function paymentChoice(value) {
-    return value === "card" ? { provider: "flutterwave", method: "card" } : { provider: value === "paystack" ? "paystack" : "flutterwave" };
+  function paymentChoice() {
+    // Paystack is the only live provider; whatever the form says, nothing else is sent to the server.
+    return { provider: "paystack" };
   }
   function caption(item, field) {
     var captions = read(keys.captions, {});
@@ -2454,7 +2457,7 @@
       event.preventDefault();
       var status = $(".form-message", payForm);
       var button = $('button[type="submit"]', payForm);
-      var choice = paymentChoice(String(new FormData(payForm).get("paymentProvider")));
+      var choice = paymentChoice();
       var checkoutWindow = window.open("about:blank", "_blank");
       button.disabled = true;
       status.textContent = "Preparing secure payment…";
@@ -3275,7 +3278,7 @@
           message.textContent = "Check your email to confirm your account, then sign in here.";
           return;
         }
-        return activateSupabaseUser(result.data.user).then(function () { renderAccount(); });
+        return activateSupabaseUser(result.data.user).then(function () { var next = accountReturnTarget(); if (next) location.assign(next); else renderAccount(); });
       }).catch(function (error) {
         message.textContent = "We couldn’t create your online account: " + error.message;
       }).then(function () {
@@ -3299,7 +3302,7 @@
         return supabaseClient.auth.signInWithPassword(credentials);
       }).then(function (result) {
         if (result.error) throw result.error;
-        return activateSupabaseUser(result.data.user).then(function () { renderAccount(); });
+        return activateSupabaseUser(result.data.user).then(function () { var next = accountReturnTarget(); if (next) location.assign(next); else renderAccount(); });
       }).catch(function (error) {
         message.textContent = "We couldn’t sign in: " + error.message;
       }).then(function () {
@@ -3339,7 +3342,7 @@
     if (!target) return "";
     var destination = new URL(target, location.href);
     var filename = destination.pathname.split("/").pop();
-    return destination.origin === location.origin && (filename === "book.html" || filename === "design.html")
+    return destination.origin === location.origin && (filename === "book.html" || filename === "design.html" || filename === "admin.html" || filename === "admin")
       ? destination.href
       : "";
   }
@@ -3612,7 +3615,7 @@
       submit.disabled = true;
       message.textContent = "Preparing your secure checkout…";
       var data = new FormData(form);
-      var provider = String(data.get("paymentProvider") || "flutterwave");
+      var provider = "paystack";
       var orderPromise = pendingOrderId
         ? Promise.resolve({ data: pendingOrderId })
         : supabaseClient.rpc("create_order", {
@@ -3678,7 +3681,7 @@
     }
     var countryOptions = Object.keys(countries).map(function (name) { return '<option' + (name === "Nigeria" ? " selected" : "") + ">" + escapeHtml(name) + "</option>"; }).join("");
     var total = formatPrice(cartSubtotal(rows));
-    var gpay = '<button class="gpay-button" type="submit" value="googlepay">Google Pay</button>';
+    var gpay = '<button class="gpay-button gpay-soon" type="button" disabled aria-disabled="true">Google Pay · Coming soon</button>';
     var express = supabaseUser ? gpay : gpay + '<a class="checkout-signin" href="account.html#sign-in">Check out with shop</a>';
     return '<section class="checkout" id="cart-section"><form class="checkout-form"><a class="text-link checkout-continue" href="women.html">← Continue shopping</a><p class="checkout-express">Express checkout</p><div class="express-row">' + express + '</div><p class="checkout-or"><span>OR</span></p><h2>Contact</h2>' + input("email", "Email", "email", true, "email") + input("phone", "Phone number", "tel", true, "tel").replace("<input ", '<input pattern="[0-9+\\(\\) .\\-]{7,20}" title="Enter a phone number with at least 7 digits" ') + '<h2>Delivery</h2><div class="checkout-pair">' + input("first_name", "First name", "given-name", true) + input("last_name", "Last name", "family-name", true) + '</div><select name="country" aria-label="Country" autocomplete="country-name" required>' + (countryOptions || "<option>Nigeria</option>") + '</select>' + input("street_address", "Address", "street-address", true) + input("landmark", "Apartment, suite or landmark (optional)", "address-line2") + '<div class="checkout-trio">' + input("city", "City", "address-level2", true) + '<span class="state-field"></span>' + input("postal_code", "Postal code (optional)", "postal-code") + '</div><h2>Shipping method</h2><p class="shipping-option"><span>' + notice("shippingNotice") + '</span><b>' + notice("shippingLabel") + '</b></p>' + paymentMethodsMarkup() + '<label class="save-choice billing-choice"><input type="checkbox" name="same_billing" checked> Use shipping address as billing address</label><textarea name="billing_address" rows="3" maxlength="400" placeholder="Billing address" aria-label="Billing address" autocomplete="billing street-address" hidden></textarea><label class="save-choice"><input type="checkbox" name="save_details"> Save my address and measurements for next time</label><p class="saved-note" data-checkout-saved hidden></p><div data-auth-turnstile></div><div class="pay-row"><button class="checkout-pay" type="submit">Pay now</button>' + gpay + '</div><p class="secure-note">' + notice("paymentNote") + '</p><p class="form-message" aria-live="polite"></p></form><aside class="checkout-summary"><ul>' + summary + '</ul><div class="discount-row"><input type="text" id="discount-code" placeholder="Discount code" aria-label="Discount code" maxlength="40"><button type="button" id="discount-apply">Apply</button></div><small class="discount-note" aria-live="polite"></small><p><span>Subtotal · ' + cartItemCount(rows) + (cartItemCount(rows) === 1 ? ' item' : ' items') + '</span><span>' + total + '</span></p><p><span>Shipping &amp; duties</span><span>' + notice("shippingLabel") + '</span></p><p class="checkout-total"><span>Total</span><span>' + total + '</span></p>' + policyDropdown() + '</aside></section>';
   }
@@ -3717,7 +3720,7 @@
   function setupGuestCheckout(root) {
     var form = $(".checkout-form", root);
     if (!form) return;
-    brandGooglePayButtons(form);
+    // Google Pay is "coming soon", so its button is left as a locked placeholder (no Google script is loaded).
     var saved = savedProfile().address;
     var draft = {};
     try { draft = JSON.parse(window.sessionStorage.getItem("crystal_checkout_draft")) || {}; } catch (error) { draft = {}; }
@@ -3813,8 +3816,7 @@
       var message = $(".form-message", form);
       var buttons = $$('button[type="submit"]', form);
       var data = new FormData(form);
-      var googlePay = !!(event.submitter && event.submitter.value === "googlepay");
-      var choice = googlePay ? { provider: "flutterwave", method: "googlepay" } : paymentChoice(String(data.get("paymentProvider")));
+      var choice = paymentChoice();
       var discount = codeInput.value.trim().toUpperCase();
       var email = String(data.get("email") || "").trim();
       var name = (String(data.get("first_name") || "") + " " + String(data.get("last_name") || "")).trim();
@@ -3863,7 +3865,7 @@
         backendReady.then(renderAccount);
         return;
       }
-      root.innerHTML = '<p class="checkout-back"><a class="text-link" href="account.html#cart-section">← Back to checkout</a></p>' + supabaseAccountAuthMarkup();
+      root.innerHTML = '<p class="checkout-back">' + (currentCartRows().length ? '<a class="text-link" href="account.html#cart-section">← Back to checkout</a>' : '<a class="text-link" href="account.html">← Back to My inspiration</a>') + '</p>' + supabaseAccountAuthMarkup();
       setupSupabaseAuthForms(root);
       return;
     }
@@ -3902,7 +3904,9 @@
     }
     var saved = savedInspirationItems(currentInspiration());
     var cards = savedInspirationCards(saved, "SAVED");
-    root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">SAVED ON THIS DEVICE</p><h1>My <em>inspiration.</em></h1></div></div>' + (cards ? '<div class="work-grid work-grid-wide">' + cards + '</div>' : '<p>Tap the heart on any piece to keep it here.</p>') + '</section>';
+    // Signed-out visitors and people without an account see a sign in / sign up button here.
+    var authPrompt = '<div class="account-signin-prompt"><p>Sign in or create an account to keep your inspiration, bag and orders on every device.</p><a class="button" href="account.html#sign-in">Sign in / Sign up <span>↗</span></a></div>';
+    root.innerHTML = '<section class="account-dashboard"><div class="account-heading"><div><p class="eyebrow">SAVED ON THIS DEVICE</p><h1>My <em>inspiration.</em></h1></div></div>' + authPrompt + (cards ? '<div class="work-grid work-grid-wide">' + cards + '</div>' : '<p>Tap the heart on any piece to keep it here.</p>') + '</section>';
     videoize(root);
     renderCollectionEvents();
   }
@@ -3931,10 +3935,32 @@
     var date = new Date(value);
     return isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   }
+  function adminAccessDenied(root, showSignIn, detail) {
+    root.innerHTML = '<section class="admin-denied" role="alert"><p class="eyebrow">ACCESS DENIED</p><h1>You don’t have access to this page.</h1><p>' + escapeHtml(detail) + '</p><div class="admin-denied-actions"><a class="button" href="index.html">Back to home <span>↗</span></a>' + (showSignIn ? '<a class="text-link" href="account.html?return=admin.html#sign-in">Studio admin? Sign in</a>' : "") + '</div></section>';
+  }
+  // The studio dashboard is only built for a signed-in account that the database confirms is an admin.
   function admin() {
     var root = $("#admin-root");
     if (!root) return;
-  
+    root.innerHTML = '<section class="admin-denied"><p class="eyebrow">STUDIO</p><p role="status">Checking access…</p></section>';
+    if (!supabaseClient || !supabaseUser || supabaseUser.is_anonymous === true) {
+      adminAccessDenied(root, true, "This area is only for the studio admin. Please sign in with the admin account.");
+      return;
+    }
+    Promise.resolve(supabaseClient.rpc("is_admin")).then(function (access) {
+      if (access.error || access.data !== true) {
+        adminAccessDenied(root, false, "This account is not authorised to view the studio dashboard.");
+        return;
+      }
+      adminDashboard();
+    }).catch(function () {
+      adminAccessDenied(root, false, "We couldn’t verify admin access just now. Please refresh and try again.");
+    });
+  }
+  function adminDashboard() {
+    var root = $("#admin-root");
+    if (!root) return;
+
     root.innerHTML = '<div class="admin-head"><div><p class="eyebrow">ATELIER NOTES · LOCAL PREVIEW</p><h1>Your studio, at a glance.</h1><p>Bookings and interest recorded on this browser.</p></div><div class="admin-tools"><button class="admin-btn" id="admin-export">Export bookings CSV</button><button class="admin-btn" id="admin-clear">Clear preview data</button></div></div><div class="admin-note"><b>Preview mode:</b> data is saved in this browser’s local storage and is not shared with other visitors or devices. To collect live customer data across devices, connect a secure backend before publishing.</div><nav class="admin-tabs" aria-label="Dashboard sections"><button class="admin-tab active" data-tab="overview">Overview</button><button class="admin-tab" data-tab="bookings">Fitting requests</button><button class="admin-tab" data-tab="customers">Registered customers</button><button class="admin-tab" data-tab="interest">Most viewed & saved</button><button class="admin-tab" data-tab="captions">Design captions</button><button class="admin-tab" data-tab="story">Our story</button><button class="admin-tab" data-tab="home">Homepage</button></nav><section class="admin-section" id="admin-overview"></section><section class="admin-section" id="admin-bookings" hidden></section><section class="admin-section" id="admin-customers" hidden></section><section class="admin-section" id="admin-interest" hidden></section><section class="admin-section" id="admin-captions" hidden></section><section class="admin-section" id="admin-story" hidden></section><section class="admin-section" id="admin-home" hidden></section>';
     root.innerHTML = root.innerHTML
       .replace("ATELIER NOTES · LOCAL PREVIEW", "STUDIO ADMIN · GITHUB PAGES")

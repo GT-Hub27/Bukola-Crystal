@@ -24,7 +24,16 @@ function render(subject: string, payload: Record<string, unknown>) {
   const rows: string[] = [];
   const lines: string[] = [];
   let itemsHtml = "";
+  // Optional friendly intro paragraph and a button/link, used by customer-facing and reminder emails.
+  const message = typeof payload?.message === "string" ? payload.message : "";
+  const actionUrl = typeof payload?.action_url === "string" && /^https:\/\//.test(payload.action_url) ? payload.action_url : "";
+  const actionLabel = typeof payload?.action_label === "string" && payload.action_label ? payload.action_label : "Open";
+  const introHtml = (message ? `<p style="font-size:15px;line-height:1.5">${esc(message)}</p>` : "") +
+    (actionUrl ? `<p><a href="${esc(actionUrl)}" style="display:inline-block;padding:12px 22px;background:#7a1f3d;color:#fff;text-decoration:none;border-radius:999px">${esc(actionLabel)}</a></p>` : "");
+  if (message) lines.push(message, "");
+  if (actionUrl) lines.push(`${actionLabel}: ${actionUrl}`, "");
   for (const [key, value] of Object.entries(payload || {})) {
+    if (key === "message" || key === "action_url" || key === "action_label") continue;
     if (value === null || value === undefined || value === "") continue;
     if (key === "items" && Array.isArray(value)) {
       itemsHtml = "<ul>" + value.map((item: Record<string, unknown>) =>
@@ -37,7 +46,7 @@ function render(subject: string, payload: Record<string, unknown>) {
     rows.push(`<tr><td style="padding:4px 12px 4px 0;color:#777">${esc(label(key))}</td><td style="padding:4px 0">${esc(value)}</td></tr>`);
     lines.push(`${label(key)}: ${value}`);
   }
-  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222"><h2 style="font-weight:600">${esc(subject)}</h2>${itemsHtml}<table style="border-collapse:collapse;font-size:14px">${rows.join("")}</table><p style="color:#777;font-size:12px;margin-top:24px">Bukola Crystals Atelier</p></div>`;
+  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222"><h2 style="font-weight:600">${esc(subject)}</h2>${introHtml}${itemsHtml}<table style="border-collapse:collapse;font-size:14px">${rows.join("")}</table><p style="color:#777;font-size:12px;margin-top:24px">Bukola Crystals Atelier</p></div>`;
   return { html, text: `${subject}\n\n${lines.join("\n")}` };
 }
 

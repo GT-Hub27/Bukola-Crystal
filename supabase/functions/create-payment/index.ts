@@ -60,8 +60,9 @@ Deno.serve(async (request: Request) => {
     if (provider === "wise") {
       return response({ error: "Wise payments are unavailable until Wise Platform access is configured." }, 400);
     }
-    if (!["flutterwave", "paystack"].includes(provider)) {
-      return response({ error: "Choose Flutterwave or Paystack." }, 400);
+    // Paystack is the only live provider for now. Flutterwave is "coming soon".
+    if (provider !== "paystack") {
+      return response({ error: "Only Paystack payments are available right now." }, 400);
     }
     if (provider === "flutterwave" && !flutterwaveKey) {
       throw new Error("Flutterwave is not configured.");
