@@ -2,8 +2,9 @@ wrangler.jsonc
 .assetsignore
 supabase
 SUPABASE_SETUP.md
-config.toml
 Attached Element Context*
 *.md
+*.ts
+*.toml
 .git
 node_modules
