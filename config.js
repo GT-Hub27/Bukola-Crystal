@@ -14,7 +14,7 @@ window.CRYSTAL_CONFIG = {
   supabase: {
     url: "https://fpbmpxygsllkmumdedws.supabase.co",
     publishableKey: "sb_publishable_k7MKjiFst596kZC5xmJXWA_b3n2DKEj",
-    turnstileSiteKey: ""
+    turnstileSiteKey: "0x4AAAAAAG4GGL2oLLSZVCKAWmkHEQ69V3g"
   },
   consultationFeeNgn: 15000
 };
