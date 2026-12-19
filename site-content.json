@@ -94,19 +94,26 @@
         "id": "sunday-light",
         "name": "Sunday Light",
         "category": "Occasion",
-        "image": "assets/admin-upload-mwxv8smo-sjs6dg.jpg",
+        "image": "assets/admin-upload-mwxv8uoe-19ph4z.jpg",
         "images": [
-          "assets/admin-upload-mwxv8smo-sjs6dg.jpg",
-          "assets/admin-upload-mwxv8uoe-19ph4z.jpg"
+          "assets/admin-upload-mwxv8uoe-19ph4z.jpg",
+          "assets/admin-upload-mwxv8smo-sjs6dg.jpg"
         ],
         "tagline": "A reason to make a memory.",
         "description": "A made-to-measure occasion look with a graceful line and room for your own signature.",
-        "price": null,
+        "price": 50000,
         "salePrice": null,
-        "sizes": [],
-        "quantity": null,
+        "priceCurrency": "NGN",
+        "sizes": [
+          "M",
+          "L"
+        ],
+        "quantity": 7,
+        "fulfillmentStatus": "made_to_order",
         "isNew": false,
+        "bestSeller": true,
         "recipient": "a day she’ll talk about forever.",
+        "showOnHome": true,
         "relatedAccessories": [
           "cowrie-necklace",
           "ankara-scrunchies",
