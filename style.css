@@ -1440,3 +1440,9 @@ body[data-page="women"] .work-grid .work-image,body[data-page="accessories"] .wo
 .care-menu label { display: block; margin-top: 8px; font-size: 13px; color: var(--muted); }
 .care-menu input, .care-menu textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
 .care-menu a.care-email { background: none; font-size: 12px; color: var(--muted); text-decoration: underline; padding: 6px 0 0; }
+
+/* Customer care: small button bottom-left, under the currency button */
+.care-fab { right: auto; left: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); align-items: flex-start; }
+.care-toggle { height: 36px; padding: 0 14px; font-size: 12px; box-shadow: 0 4px 12px rgba(58,13,26,.2); }
+.care-menu { position: absolute; left: 0; bottom: calc(100% + 8px); width: min(280px, calc(100vw - 40px)); font-size: 13px; }
+.currency-widget { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }

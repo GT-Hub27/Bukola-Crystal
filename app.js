@@ -1192,7 +1192,7 @@
     var box = document.createElement("div");
     box.id = "care-fab";
     box.className = "care-fab";
-    box.innerHTML = '<div class="care-menu" hidden></div><button type="button" class="care-toggle" aria-expanded="false">Need help?</button>';
+    box.innerHTML = '<div class="care-menu" hidden></div><button type="button" class="care-toggle" aria-expanded="false" aria-label="Customer care">Help</button>';
     document.body.appendChild(box);
     var toggle = $(".care-toggle", box), menu = $(".care-menu", box);
     function head(text) { return '<b>Customer care</b><p>' + escapeHtml(text) + '</p>'; }
