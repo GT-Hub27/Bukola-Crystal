@@ -548,7 +548,7 @@
       activeTab = ordersTab;
       $$(".admin-tab", root).forEach(function (tab) {
         tab.classList.toggle("active", tab === ordersTab);
-        var visible = tab === ordersTab || tab.dataset.tab === "bookings" || tab.dataset.tab === "customers";
+        var visible = tab === ordersTab || tab.dataset.tab === "bookings" || tab.dataset.tab === "customers" || tab.dataset.tab === "requests";
         tab.hidden = !visible;
         tab.style.display = visible ? "" : "none";
       });
@@ -580,6 +580,7 @@
     if (tabName === "orders") return { section: "orders", part: "orders" };
     if (tabName === "bookings") return { section: "orders", part: "fittings" };
     if (tabName === "customers") return { section: "orders", part: "signups" };
+    if (tabName === "requests") return { section: "orders", part: "requests" };
     return { section: tabName, part: "" };
   }
   function setupGitHubPublisher(root) {
@@ -1174,6 +1175,18 @@
       });
     });
   }
+  function addConsentRow(form, label) {
+    if (!form || $(".privacy-consent", form)) return;
+    var row = document.createElement("label");
+    row.className = "consent-row privacy-consent";
+    row.innerHTML = '<input type="checkbox" name="privacy_consent" required> <span>' + label + ' I have read the <a href="legal.html#privacy" target="_blank" rel="noopener">Privacy policy</a>.</span>';
+    var submit = $('button[type="submit"]', form);
+    if (submit) submit.parentNode.insertBefore(row, submit); else form.appendChild(row);
+  }
+  function setupConsentRows() {
+    addConsentRow($("#booking-form"), "I agree that Bukola Crystal Atelier may use these details to arrange my fitting and contact me about it.");
+    addConsentRow($("#custom-form"), "I agree that Bukola Crystal Atelier may use these details, including any photos I share, to respond to my design request.");
+  }
   function whatsappLink(text) {
     var number = String(CFG.whatsapp || "").replace(/\D/g, "");
     if (number.length < 8) return "";
@@ -1226,8 +1239,27 @@
       if (!menu.hidden) stepOne();
     });
   }
+  function cookieNotice() {
+    if (/admin/.test(location.pathname) || document.getElementById("cookie-notice")) return;
+    try { if (localStorage.getItem("crystal_cookie_choice")) return; } catch (error) { return; }
+    var box = document.createElement("div");
+    box.id = "cookie-notice";
+    box.className = "cookie-notice";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Cookies and privacy");
+    box.innerHTML = '<p>We keep your bag, sign-in and preferences in your browser so the site works. With your OK, we also count visits anonymously to improve the site. <a href="legal.html#privacy">Privacy policy</a></p><div><button type="button" class="button" data-cookie="all">Accept all</button><button type="button" class="button button-ghost" data-cookie="essential">Essential only</button></div>';
+    document.body.appendChild(box);
+    $$("[data-cookie]", box).forEach(function (button) {
+      button.addEventListener("click", function () {
+        try { localStorage.setItem("crystal_cookie_choice", button.dataset.cookie); } catch (error) {}
+        box.remove();
+        if (button.dataset.cookie === "all") loadAnalytics();
+      });
+    });
+  }
   function loadAnalytics() {
     if (!CFG.analyticsToken || /admin/.test(location.pathname) || document.getElementById("cf-beacon")) return;
+    try { if (localStorage.getItem("crystal_cookie_choice") !== "all") return; } catch (error) { return; }
     var script = document.createElement("script");
     script.id = "cf-beacon";
     script.defer = true;
@@ -1251,8 +1283,10 @@
     if (!host) return;
     var instagram = CFG.instagram || "https://www.instagram.com/";
     customerCareButton();
+    setupConsentRows();
+    cookieNotice();
     loadAnalytics();
-    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a><a href="account.html">Track my order</a></div><div class="footer-column"><b>Customer care</b><a href="book.html">Book a fitting</a>' + (whatsappLink("") ? '<a href="' + escapeHtml(whatsappLink("")) + '" target="_blank" rel="noopener noreferrer">WhatsApp us ↗</a>' : "") + '<a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email: ' + escapeHtml(CFG.email || "hello@example.com") + '</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div><div class="footer-column"><b>Legal</b>' + legalSections.map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
+    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a><a href="account.html">Track my order</a><a href="faq.html">FAQ</a></div><div class="footer-column"><b>Customer care</b><a href="book.html">Book a fitting</a>' + (whatsappLink("") ? '<a href="' + escapeHtml(whatsappLink("")) + '" target="_blank" rel="noopener noreferrer">WhatsApp us ↗</a>' : "") + '<a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email: ' + escapeHtml(CFG.email || "hello@example.com") + '</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div><div class="footer-column"><b>Legal</b>' + legalSections.map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
   }
 
   function accessoryArtwork(item) {
@@ -1901,11 +1935,16 @@
     var grid = $('[data-collection="' + target + '"]');
     if (!grid || !state) return;
     var isAccessory = target === "accessories";
-    var shown = listingSource(target).filter(function (item) { return state.category === "All" || item.category === state.category; });
+    var query = String(state.query || "").trim().toLowerCase();
+    var shown = listingSource(target).filter(function (item) {
+      if (state.category !== "All" && item.category !== state.category) return false;
+      if (!query) return true;
+      return [item.name, item.category, item.tagline, item.recipient, item.description].join(" ").toLowerCase().indexOf(query) !== -1;
+    });
     shown = sortListing(shown, state.sort, isAccessory);
     grid.innerHTML = shown.length ? shown.map(function (item) {
       return card(item, isAccessory, isAccessory ? "HAND FINISHED" : "MADE TO MEASURE");
-    }).join("") : "<p>New pieces are on their way.</p>";
+    }).join("") : (query ? '<p class="search-empty">Nothing matches “' + escapeHtml(state.query) + '”. Try a different word, or <a href="design.html">tell us your idea</a>.</p>' : "<p>New pieces are on their way.</p>");
     var count = $(isAccessory ? "#accessory-count" : "#design-count");
     if (count) count.textContent = isAccessory
       ? shown.length + (shown.length === 1 ? " little treasure" : " little treasures")
@@ -1919,11 +1958,15 @@
     var bar = document.createElement("div");
     bar.className = "sort-bar";
     bar.dataset.sortFor = target;
-    bar.innerHTML = '<label class="sort-label" for="sort-' + target + '">Sort</label><select class="sort-select" id="sort-' + target + '" aria-label="Sort pieces">' +
+    bar.innerHTML = '<input class="piece-search" type="search" placeholder="Search pieces" aria-label="Search pieces" autocomplete="off"><label class="sort-label" for="sort-' + target + '">Sort</label><select class="sort-select" id="sort-' + target + '" aria-label="Sort pieces">' +
       sortOptions.map(function (option) { return '<option value="' + option[0] + '">' + option[1] + '</option>'; }).join("") + '</select>';
     grid.parentNode.insertBefore(bar, grid);
     $("select", bar).addEventListener("change", function (event) {
       listingState[target].sort = event.target.value;
+      renderListing(target);
+    });
+    $(".piece-search", bar).addEventListener("input", function (event) {
+      listingState[target].query = event.target.value;
       renderListing(target);
     });
   }
@@ -2838,7 +2881,7 @@
     var intro = merge(homeDefaults.intro, stored.intro);
     var wornSparkle = merge(homeDefaults.wornSparkle, stored.wornSparkle);
     var suppliedLooks = stored.wornSparkle && Array.isArray(stored.wornSparkle.looks) ? stored.wornSparkle.looks : homeDefaults.wornSparkle.looks;
-    wornSparkle.looks = suppliedLooks.slice(0, 8).map(function (look, index) {
+    wornSparkle.looks = suppliedLooks.slice(0, 12).map(function (look, index) {
       var result = merge(homeDefaults.wornSparkle.looks[index] || { id: "look-" + (index + 1), name: "", detail: "", image: "", alt: "" }, look);
       var images = look && Array.isArray(look.images)
         ? look.images.filter(function (image) { return typeof image === "string" && image; })
@@ -3479,6 +3522,7 @@
       // Pop-up sign in / create account: only one form (and one security check) is shown at a time.
       panel.classList.add("is-popup");
       panel.insertAdjacentHTML("beforeend", '<div class="auth-choice"><p>Sign in to see your orders, or create an account to order and save your inspiration.</p><div class="auth-choice-buttons"><button class="button" type="button" data-auth-open="login">Sign in</button><button class="button button-ghost" type="button" data-auth-open="create">Create account</button></div></div>');
+      addConsentRow(createForm, "I agree to the creation of my account and the use of my details to process my orders.");
       grid.setAttribute("role", "dialog");
       grid.setAttribute("aria-modal", "true");
       grid.setAttribute("aria-label", "Sign in or create an account");
@@ -3774,6 +3818,51 @@
       });
     });
   }
+  function orderHelpMarkup(order, requests, requestsOn) {
+    var mine = requests.filter(function (request) { return request.order_id === order.id; });
+    var buttons = '<div class="order-help-actions"><button class="admin-btn" type="button" data-receipt="' + escapeHtml(order.id) + '">View or print receipt</button>';
+    var wa = whatsappLink("Hello Bukola Crystal, I need help with order " + String(order.id).slice(0, 8).toUpperCase() + ".");
+    if (wa) buttons += '<a class="admin-btn" href="' + escapeHtml(wa) + '" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>';
+    buttons += '</div>';
+    var list = mine.map(function (request) {
+      return '<p class="order-request-status"><b>' + escapeHtml(requestKindLabels[request.kind] || "Request") + ' request · ' + escapeHtml(requestStatusLabels[request.status] || request.status) + '</b><br><small>' + escapeHtml(formatDate(request.created_at)) + ' — ' + escapeHtml(request.message) + '</small></p>';
+    }).join("");
+    var openOne = mine.some(function (request) { return request.status === "open" || request.status === "in_progress"; });
+    var form = "";
+    if (requestsOn && order.payment_status === "paid" && order.status !== "cancelled" && !openOne) {
+      form = '<details class="cancellation-request order-change-request"><summary>Request a return or change</summary><p>Returns are accepted within 24 hours of delivery only, for unused items in original condition. Tell us what you need and we will reply.</p><form data-order-change="' + escapeHtml(order.id) + '"><label>What is this about?<select name="kind"><option value="return">Return an item</option><option value="change">Change my order</option><option value="other">Something else</option></select></label><label>Tell us more<textarea name="message" rows="3" maxlength="800" required></textarea></label><button class="button" type="submit">Send request <span>↗</span></button><p class="form-message" aria-live="polite"></p></form></details>';
+    }
+    return list + buttons + form;
+  }
+  function setupOrderHelp(root, orders, customerName) {
+    $$("[data-receipt]", root).forEach(function (button) {
+      button.addEventListener("click", function () {
+        var order = orders.find(function (entry) { return entry.id === button.dataset.receipt; });
+        if (order) printReceipt(order, customerName);
+      });
+    });
+    $$("[data-order-change]", root).forEach(function (form) {
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var data = new FormData(form);
+        var message = $(".form-message", form);
+        var button = $('button[type="submit"]', form);
+        button.disabled = true;
+        message.textContent = "Sending your request…";
+        supabaseClient.rpc("request_order_change", {
+          p_order_id: form.dataset.orderChange,
+          p_kind: String(data.get("kind") || ""),
+          p_message: String(data.get("message") || "").trim()
+        }).then(function (result) {
+          if (result.error) throw result.error;
+          renderSupabaseAccount(root);
+        }).catch(function (error) {
+          message.textContent = "We couldn’t send your request: " + error.message;
+          button.disabled = false;
+        });
+      });
+    });
+  }
   function setupCancellationRequests(root) {
     $$("[data-cancellation-request]", root).forEach(function (form) {
       form.addEventListener("submit", function (event) {
@@ -3804,12 +3893,15 @@
     return Promise.all([
       loadSupabaseAccountData(),
       supabaseClient.from("orders").select("id, status, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, courier, tracking_number, tracking_url, customer_name, phone, shipping_address, subtotal, created_at, order_items(product_name, product_kind, fulfillment_status, image, quantity, unit_price, line_total, size), order_status_history(status, created_at)").order("created_at", { ascending: false }),
-      supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, preferred_date, preferred_time, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false })
+      supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, preferred_date, preferred_time, payment_status, payment_provider, payment_currency, payment_amount, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false }),
+      supabaseClient.from("order_requests").select("id, order_id, kind, message, status, created_at").order("created_at", { ascending: false })
     ]).then(function (results) {
       if (results[1].error) throw results[1].error;
       if (results[2].error) throw results[2].error;
       var orders = results[1].data || [];
       var consultations = results[2].data || [];
+      var requestsOn = !results[3].error;
+      var myRequests = requestsOn ? (results[3].data || []) : [];
       var profile = supabaseProfile || {};
       var customerName = profile.full_name || (supabaseUser.user_metadata && supabaseUser.user_metadata.full_name) || supabaseUser.email || "there";
       var saved = savedInspirationItems(supabaseSavedIds);
@@ -3830,7 +3922,7 @@
         return '<article class="account-order-card"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><ul class="account-order-items">' + items.map(function (item) {
           var image = item.image ? '<img class="order-item-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name) + '" loading="lazy">' : '<span class="order-item-image order-item-image-empty" aria-hidden="true"></span>';
           return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + (item.size ? '<small class="order-item-fulfillment">Size: ' + escapeHtml(item.size) + '</small>' : '') + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
-        }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + cancellationDetailsMarkup("order", order) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
+        }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + cancellationDetailsMarkup("order", order) + orderHelpMarkup(order, myRequests, requestsOn) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
       }).join("") + '</div>' : '<p class="empty-state">Your order history will appear here after you place an order.</p>';
       var consultationMarkup = consultations.length ? consultations.map(function (consultation) {
         var method = consultation.consultation_mode === "video_call" ? "Video consultation" : "In-person consultation";
@@ -3849,6 +3941,7 @@
       if (refreshPaymentStatus) refreshPaymentStatus.addEventListener("click", function () { renderSupabaseAccount(root); });
       setupCustomerProfile(root);
       setupCancellationRequests(root);
+      setupOrderHelp(root, orders, customerName);
       setupSupabaseCheckout(root);
       renderCollectionEvents();
       $("#supabase-signout", root).addEventListener("click", function () {
@@ -4248,6 +4341,7 @@
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="leadtimes">Delivery times</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-leadtimes" hidden></section>');
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="orders">Orders</button>');
+    if (supabaseIsConfigured()) $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="requests">Requests</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-orders" hidden></section>');
     $("#admin-orders", root).dataset.part = "orders";
     startAdminWatch();
@@ -4830,6 +4924,100 @@
     adminWatch.timer = setInterval(check, 45000);
     setTimeout(check, 3000);
   }
+  function csvCell(value) {
+    var text = value === null || value === undefined ? "" : String(value);
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+  function downloadCsv(filename, rows) {
+    var csv = "\ufeff" + rows.map(function (row) { return row.map(csvCell).join(","); }).join("\r\n");
+    var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+  function exportOrdersCsv(orders) {
+    var rows = [["Order ID", "Date", "Customer", "Email", "Phone", "Order status", "Payment status", "Paid with", "Currency", "Amount paid", "Item", "Size", "Quantity", "Line total (NGN)", "Order total (NGN)", "Courier", "Tracking number", "Delivery address"]];
+    orders.forEach(function (order) {
+      var items = order.order_items && order.order_items.length ? order.order_items : [{}];
+      items.forEach(function (item) {
+        rows.push([order.id, order.created_at ? String(order.created_at).slice(0, 19).replace("T", " ") : "", order.customer_name, order.customer_email, order.phone, order.status, order.payment_status, order.payment_provider, order.payment_currency, order.payment_amount, item.product_name, item.size, item.quantity, item.line_total, order.subtotal, order.courier, order.tracking_number, order.shipping_address]);
+      });
+    });
+    downloadCsv("bukola-orders-" + new Date().toISOString().slice(0, 10) + ".csv", rows);
+  }
+  function exportCustomersCsv(customers) {
+    var rows = [["Name", "Email", "Phone", "Registered"]];
+    customers.forEach(function (customer) { rows.push([customer.full_name, customer.email, customer.phone, customer.registered_at ? String(customer.registered_at).slice(0, 19).replace("T", " ") : ""]); });
+    downloadCsv("bukola-customers-" + new Date().toISOString().slice(0, 10) + ".csv", rows);
+  }
+  function adminSummaryMarkup(orders) {
+    var now = Date.now();
+    var day = 86400000;
+    var counted = orders.filter(function (order) { return order.payment_status === "paid" && order.status !== "cancelled"; });
+    function revenueFor(list) {
+      var totals = {};
+      list.forEach(function (order) {
+        var code = order.payment_currency || "NGN";
+        totals[code] = (totals[code] || 0) + Number(order.payment_amount || 0);
+      });
+      var parts = Object.keys(totals).map(function (code) { return formatPaymentAmount(totals[code], code); });
+      return parts.length ? parts.join(" + ") : "—";
+    }
+    function within(days) {
+      return counted.filter(function (order) { return order.paid_at && now - new Date(order.paid_at).getTime() <= days * day; });
+    }
+    var periods = [["Today", within(1)], ["Last 7 days", within(7)], ["Last 30 days", within(30)], ["All time", counted]];
+    var cards = periods.map(function (period) {
+      return '<div class="summary-card"><span>' + period[0] + '</span><b>' + period[1].length + (period[1].length === 1 ? " paid order" : " paid orders") + '</b><small>' + escapeHtml(revenueFor(period[1])) + '</small></div>';
+    }).join("");
+    var waiting = orders.filter(function (order) { return order.payment_status !== "paid" && order.status !== "cancelled"; }).length;
+    var toShip = orders.filter(function (order) { return order.payment_status === "paid" && order.status !== "shipped" && order.status !== "delivered" && order.status !== "cancelled"; }).length;
+    cards += '<div class="summary-card"><span>Needs doing</span><b>' + toShip + ' to ship</b><small>' + waiting + ' awaiting payment</small></div>';
+    var sold = {};
+    counted.forEach(function (order) {
+      (order.order_items || []).forEach(function (item) {
+        var name = item.product_name || "Item";
+        sold[name] = (sold[name] || 0) + Number(item.quantity || 0);
+      });
+    });
+    var top = Object.keys(sold).sort(function (a, b) { return sold[b] - sold[a]; }).slice(0, 5);
+    var topMarkup = top.length ? '<ol>' + top.map(function (name) { return '<li>' + escapeHtml(name) + ' <b>× ' + sold[name] + '</b></li>'; }).join("") + '</ol>' : '<p class="empty-state">No paid orders yet.</p>';
+    var low = works.concat(accessories).filter(function (item) {
+      var label = productStockLabel(item);
+      return label && Number(item.quantity) <= 3;
+    }).sort(function (a, b) { return Number(a.quantity) - Number(b.quantity); });
+    var lowMarkup = low.length ? '<ul>' + low.map(function (item) { return '<li>' + escapeHtml(item.name) + ' <b class="' + (Number(item.quantity) === 0 ? "stock-out" : "stock-low") + '">' + (Number(item.quantity) === 0 ? "Out of stock" : item.quantity + " left") + '</b></li>'; }).join("") + '</ul>' : '<p class="empty-state">Nothing is running low.</p>';
+    return '<section class="admin-summary"><div class="section-heading"><div><p class="eyebrow">SALES AND STOCK</p><h2>At a glance</h2></div><div class="admin-export-buttons"><button class="admin-btn" type="button" data-export="orders">Download orders (Excel)</button><button class="admin-btn" type="button" data-export="customers">Download customers (Excel)</button></div></div><div class="summary-cards">' + cards + '</div><div class="summary-lists"><div><h3>Best sellers</h3>' + topMarkup + '</div><div><h3>Running low</h3>' + lowMarkup + '</div></div><p class="catalog-help">Counts only paid orders that have not been cancelled. Stock comes from the quantity you set on each product.</p></section>';
+  }
+  var requestKindLabels = { "return": "Return", change: "Change", other: "Other" };
+  var requestStatusLabels = { open: "Open", in_progress: "In progress", resolved: "Resolved", declined: "Declined" };
+  function adminRequestsMarkup(requests, available, errorText) {
+    var heading = '<div class="section-heading"><div><p class="eyebrow">CUSTOMER REQUESTS</p><h2>Returns and changes · ' + (available ? requests.length : 0) + '</h2></div></div>';
+    if (!available) return heading + '<p class="account-error" role="alert">Return and change requests are not set up yet' + (errorText ? " (" + escapeHtml(errorText) + ")" : "") + '. Run order-requests.sql in Supabase to turn them on.</p>';
+    if (!requests.length) return heading + '<p class="empty-state">No return or change requests yet.</p>';
+    return heading + '<div class="admin-order-list">' + requests.map(function (request) {
+      return '<article class="admin-order-card request-card" data-request-id="' + escapeHtml(request.id) + '"><div class="account-order-heading"><div><p class="eyebrow">' + escapeHtml((requestKindLabels[request.kind] || request.kind).toUpperCase()) + ' REQUEST · ORDER ' + escapeHtml(String(request.order_id).slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(request.customer_name || "Customer") + '</h3><small>' + escapeHtml(request.phone || "") + '</small></div><time>' + escapeHtml(formatDate(request.created_at)) + '</time></div><p class="request-message">' + escapeHtml(request.message) + '</p><div class="request-controls"><label>Status<select data-request-status>' + Object.keys(requestStatusLabels).map(function (key) { return '<option value="' + key + '"' + (request.status === key ? " selected" : "") + '>' + requestStatusLabels[key] + '</option>'; }).join("") + '</select></label><label>Note to keep (customer cannot see)<input type="text" maxlength="400" data-request-note value="' + escapeHtml(request.admin_note || "") + '"></label><button class="admin-btn" type="button" data-request-save>Save</button><span class="form-message" aria-live="polite"></span></div></article>';
+    }).join("") + '</div>';
+  }
+  function printReceipt(order, customerName) {
+    var win = window.open("", "_blank");
+    if (!win) { window.alert("Please allow pop-ups for this site to open your receipt."); return; }
+    var paid = order.payment_status === "paid" || order.payment_status === "refunded";
+    var rows = (order.order_items || []).map(function (item) {
+      return '<tr><td>' + escapeHtml(item.product_name) + (item.size ? '<br><small>Size: ' + escapeHtml(item.size) + '</small>' : "") + '</td><td class="num">' + Number(item.quantity) + '</td><td class="num">' + escapeHtml(formatPrice(item.line_total)) + '</td></tr>';
+    }).join("");
+    var brand = (CFG.brand && (CFG.brand.name || CFG.brand)) || "Bukola Crystal Atelier";
+    if (typeof brand !== "string") brand = "Bukola Crystal Atelier";
+    var html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Receipt ' + escapeHtml(String(order.id).slice(0, 8).toUpperCase()) + '</title><style>body{font:14px/1.5 Arial,sans-serif;color:#191416;max-width:720px;margin:32px auto;padding:0 20px}h1{font:600 26px Georgia,serif;margin:0}small{color:#6d6666}.top{display:flex;justify-content:space-between;gap:20px;border-bottom:2px solid #701f36;padding-bottom:14px;margin-bottom:18px}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{text-align:left;padding:9px 6px;border-bottom:1px solid #ddd;vertical-align:top}th.num,td.num{text-align:right}.total td{font-weight:700;border-top:2px solid #191416}.badge{display:inline-block;padding:3px 10px;border:1px solid #701f36;color:#701f36;border-radius:99px;font-size:12px}button{margin:20px 0;padding:10px 22px;background:#701f36;color:#fff;border:0;border-radius:99px;font-size:14px;cursor:pointer}@media print{button{display:none}body{margin:0}}</style></head><body><div class="top"><div><h1>' + escapeHtml(brand) + '</h1><small>Receipt</small></div><div style="text-align:right"><b>Order ' + escapeHtml(String(order.id).slice(0, 8).toUpperCase()) + '</b><br><small>' + escapeHtml(formatDate(order.created_at)) + '</small><br><span class="badge">' + (paid ? (order.payment_status === "refunded" ? "REFUNDED" : "PAID") : "PAYMENT PENDING") + '</span></div></div><p><b>Billed to</b><br>' + escapeHtml(order.customer_name || customerName || "") + (order.phone ? '<br>' + escapeHtml(order.phone) : "") + (order.shipping_address ? '<br>' + escapeHtml(order.shipping_address) : "") + '</p><table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th></tr></thead><tbody>' + rows + '<tr class="total"><td colspan="2">Total</td><td class="num">' + escapeHtml(formatPrice(order.subtotal)) + '</td></tr></tbody></table>' + (paid ? '<p><b>Payment</b><br>' + escapeHtml(formatPaymentAmount(order.payment_amount, order.payment_currency)) + ' via ' + escapeHtml(order.payment_provider === "paystack" ? "Paystack" : order.payment_provider || "") + (order.paid_at ? ' on ' + escapeHtml(formatDate(order.paid_at)) : "") + '</p>' : '<p>Payment has not been received yet.</p>') + '<p><small>Shipping, customs duties, VAT and import fees are paid by the client. Thank you for choosing ' + escapeHtml(brand) + '.</small></p><button onclick="window.print()">Print or save as PDF</button></body></html>';
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }
   function renderAdminOrders() {
     var host = $("#admin-orders");
     if (!host) return;
@@ -4882,7 +5070,8 @@
         supabaseClient.from("consultation_requests").select("id, request_type, consultation_mode, customer_name, customer_email, phone, preferred_date, preferred_time, details, fee_ngn, payment_provider, payment_currency, payment_amount, payment_status, paid_at, refunded_at, cancellation_status, cancellation_requested_at, cancellation_reason, cancellation_refund_eligible, status, created_at").order("created_at", { ascending: false }),
         supabaseClient.from("site_settings").select("value").eq("key", "consultation_fee_ngn").single(),
         supabaseClient.rpc("admin_list_customers"),
-        supabaseClient.from("site_settings").select("key, value, updated_at").in("key", ["exchange_rate_usd", "exchange_rate_eur", "exchange_rate_gbp"])
+        supabaseClient.from("site_settings").select("key, value, updated_at").in("key", ["exchange_rate_usd", "exchange_rate_eur", "exchange_rate_gbp"]),
+        supabaseClient.rpc("admin_list_order_requests")
       ]);
     }).then(function (results) {
       if (results[0].error) throw results[0].error;
@@ -4892,6 +5081,11 @@
       var orders = results[0].data || [];
       var consultations = results[1].data || [];
       var customers = results[3].data || [];
+      var orderRequests = results[5] && !results[5].error ? (results[5].data || []) : [];
+      var requestsAvailable = !!(results[5] && !results[5].error);
+      var openRequests = orderRequests.filter(function (request) { return request.status === "open"; }).length;
+      var requestsTab = $('.admin-tab[data-tab="requests"]');
+      if (requestsTab) requestsTab.textContent = openRequests ? "Requests (" + openRequests + ")" : "Requests";
       var rateRows = results[4].data || [];
       var customersMarkup = results[3].error
         ? '<section class="admin-online-customers"><div class="section-heading"><div><p class="eyebrow">ONLINE CUSTOMER ACCOUNTS</p><h2>Registered customers</h2></div></div><p class="account-error" role="alert">Couldn’t load online customer accounts: ' + escapeHtml(results[3].error.message) + '</p></section>'
@@ -5074,7 +5268,32 @@
         applyView();
         if (view.openId) openOrder(view.openId);
       }
-      host.innerHTML = '<div class="admin-panel"><div data-orders-part="orders"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + exchangeRateForm + '<form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + ordersTableMarkup + '</div><div data-orders-part="fittings"><div class="section-heading"><div><p class="eyebrow">ONLINE REQUESTS</p><h2>Fitting and consultation requests · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + '</div><div data-orders-part="signups">' + customersMarkup + '</div></div>';
+      var summaryMarkup = adminSummaryMarkup(orders);
+      var requestsMarkup = adminRequestsMarkup(orderRequests, requestsAvailable, results[5] && results[5].error ? results[5].error.message : "");
+      host.innerHTML = '<div class="admin-panel"><div data-orders-part="orders"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + summaryMarkup + exchangeRateForm + '<form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + ordersTableMarkup + '</div><div data-orders-part="fittings"><div class="section-heading"><div><p class="eyebrow">ONLINE REQUESTS</p><h2>Fitting and consultation requests · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + '</div><div data-orders-part="signups">' + customersMarkup + '</div><div data-orders-part="requests">' + requestsMarkup + '</div></div>';
+      $$("[data-export]", host).forEach(function (button) {
+        button.addEventListener("click", function () {
+          if (button.dataset.export === "orders") exportOrdersCsv(orders); else exportCustomersCsv(customers);
+        });
+      });
+      $$("[data-request-save]", host).forEach(function (button) {
+        button.addEventListener("click", function () {
+          var card = button.closest("[data-request-id]");
+          var message = $(".form-message", card);
+          button.disabled = true;
+          message.textContent = "Saving…";
+          supabaseClient.rpc("admin_update_order_request", {
+            p_id: card.dataset.requestId,
+            p_status: $("[data-request-status]", card).value,
+            p_note: $("[data-request-note]", card).value
+          }).then(function (result) {
+            if (result.error) throw result.error;
+            message.textContent = "Saved.";
+          }).catch(function (error) {
+            message.textContent = "Couldn’t save: " + error.message;
+          }).then(function () { button.disabled = false; });
+        });
+      });
       $("#admin-order-refresh", host).addEventListener("click", renderAdminOrders);
       if (orders.length) setupOrdersTable();
       $("#admin-exchange-rate-form", host).addEventListener("submit", function (event) {
@@ -5352,8 +5571,8 @@
     var addLook = $("[data-home-look-add]", form);
     addLook.onclick = function () {
       var looks = $("[data-home-looks]", form);
-      if ($$("[data-home-look]", looks).length >= 8) {
-        message.textContent = "You can feature up to eight worn looks.";
+      if ($$("[data-home-look]", looks).length >= 12) {
+        message.textContent = "You can feature up to twelve worn looks.";
         return;
       }
       var index = $$("[data-home-look]", looks).length;
