@@ -1556,3 +1556,11 @@ body[data-page="women"] .work-grid .work-image,body[data-page="accessories"] .wo
 .account-order-list.orders-grid .orders-more-tile { display: none; }
 @media (max-width: 900px) { .account-order-list.orders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .account-order-list.orders-grid { grid-template-columns: 1fr; } }
+
+/* Customer order progress */
+.order-progress { display: flex; list-style: none; margin: 12px 0 6px; padding: 0; gap: 4px; }
+.order-progress li { flex: 1; text-align: center; font-size: 11px; color: var(--muted); }
+.order-progress li span { display: block; height: 4px; margin-bottom: 6px; border-radius: 4px; background: var(--line); }
+.order-progress li.done span, .order-progress li.current span { background: var(--plum); }
+.order-progress li.current { color: var(--plum); font-weight: 600; }
+.order-progress-note { margin: 4px 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--paper); font-size: 13px; }

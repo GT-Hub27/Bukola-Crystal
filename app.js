@@ -3680,6 +3680,23 @@
       cancelled: "Cancelled"
     }[status] || status;
   }
+  function customerStatusLabel(status) {
+    return { received: "Being handmade", delivered: "Delivered" }[status] || orderStatusLabel(status);
+  }
+  function orderProgressMarkup(order) {
+    if (order.status === "cancelled" || order.payment_status === "refunded" || order.payment_status !== "paid") return "";
+    var steps = [["payment_confirmed", "Paid"], ["received", "Being handmade"], ["shipped", "Shipped"], ["delivered", "Delivered"]];
+    var current = Math.max(0, steps.findIndex(function (step) { return step[0] === order.status; }));
+    var messages = {
+      payment_confirmed: "Thank you. We have your payment and will confirm your order shortly.",
+      received: "Your order is being handmade. It will ship out once it is done. We will keep you updated by email or WhatsApp.",
+      shipped: "Your order is on its way. Use the courier and tracking details below to follow it.",
+      delivered: "Your order has been delivered. We hope you love it. Returns are accepted within 24 hours after delivery only."
+    };
+    return '<ol class="order-progress" aria-label="Order progress">' + steps.map(function (step, index) {
+      return '<li class="' + (index < current ? "done" : index === current ? "current" : "") + '"><span></span>' + step[1] + '</li>';
+    }).join("") + '</ol><p class="order-progress-note">' + escapeHtml(messages[order.status] || "") + '</p>';
+  }
   function cancellationDetailsMarkup(kind, item) {
     var status = item.cancellation_status || "none";
     var refundEligible = item.cancellation_refund_eligible === true;
@@ -3990,7 +4007,7 @@
       var orderMarkup = orders.length ? '<div class="account-order-list">' + orders.map(function (order) {
         var items = order.order_items || [];
         var timeline = (order.order_status_history || []).map(function (entry) {
-          return '<li><span>' + escapeHtml(orderStatusLabel(entry.status)) + '</span><time>' + escapeHtml(formatDate(entry.created_at)) + '</time></li>';
+          return '<li><span>' + escapeHtml(customerStatusLabel(entry.status)) + '</span><time>' + escapeHtml(formatDate(entry.created_at)) + '</time></li>';
         }).join("");
         var trackingMarkup = order.tracking_number
           ? '<p class="account-order-tracking">Courier: ' + escapeHtml(order.courier || "—") + ' · Tracking: ' + escapeHtml(order.tracking_number) + (order.tracking_url ? ' · <a href="' + escapeHtml(order.tracking_url) + '" target="_blank" rel="noopener noreferrer">Track delivery ↗</a>' : "") + "</p>"
@@ -4000,7 +4017,7 @@
           : order.payment_status === "refunded"
             ? '<p class="account-order-payment">Refund recorded · ' + escapeHtml(formatPaymentAmount(order.payment_amount, order.payment_currency)) + '</p>'
             : '<p class="account-order-payment">Payment pending</p>';
-        return '<article class="account-order-card" data-order-group="' + (order.status === "cancelled" || order.payment_status === "refunded" ? "cancelled" : order.payment_status !== "paid" ? "awaiting" : order.status === "shipped" ? "shipped" : order.status === "delivered" ? "delivered" : "processing") + '"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><ul class="account-order-items">' + items.map(function (item) {
+        return '<article class="account-order-card" data-order-group="' + (order.status === "cancelled" || order.payment_status === "refunded" ? "cancelled" : order.payment_status !== "paid" ? "awaiting" : order.status === "shipped" ? "shipped" : order.status === "delivered" ? "delivered" : "processing") + '"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(customerStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div>' + orderProgressMarkup(order) + '<ul class="account-order-items">' + items.map(function (item) {
           var image = item.image ? '<img class="order-item-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name) + '" loading="lazy">' : '<span class="order-item-image order-item-image-empty" aria-hidden="true"></span>';
           return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + (item.size ? '<small class="order-item-fulfillment">Size: ' + escapeHtml(item.size) + '</small>' : '') + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + cancellationDetailsMarkup("order", order) + orderHelpMarkup(order, myRequests, requestsOn) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';
@@ -5226,7 +5243,7 @@
         }).join("");
         var actionMarkup = "";
         var next = order.payment_status === "paid" && !["requested", "approved"].includes(order.cancellation_status) ? {
-          payment_confirmed: ["received", "Accept paid order"],
+          payment_confirmed: ["received", "Order received"],
           shipped: ["delivered", "Confirm customer received item"]
         }[order.status] : null;
         if (next) {
