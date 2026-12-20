@@ -1172,11 +1172,74 @@
       });
     });
   }
+  function whatsappLink(text) {
+    var number = String(CFG.whatsapp || "").replace(/\D/g, "");
+    if (number.length < 8) return "";
+    var message = text === "" ? (CFG.whatsappMessage || "Hello Bukola Crystal, I need some help.") : text;
+    return "https://wa.me/" + number + "?text=" + encodeURIComponent(message);
+  }
+  var careTopics = [
+    { label: "Where is my order?", field: "Order ID (from your email or order page)", short: true },
+    { label: "Book or change a fitting", field: "Preferred date and time (optional)", short: true },
+    { label: "Custom design question", field: "What are you planning? (occasion, date, ideas)" },
+    { label: "Payment problem", field: "Order ID and what happened" },
+    { label: "Something else", field: "Tell us briefly how we can help" }
+  ];
+  function customerCareButton() {
+    if (document.getElementById("care-fab") || /admin/.test(location.pathname)) return;
+    var email = CFG.email;
+    if (!whatsappLink("") && !email) return;
+    var box = document.createElement("div");
+    box.id = "care-fab";
+    box.className = "care-fab";
+    box.innerHTML = '<div class="care-menu" hidden></div><button type="button" class="care-toggle" aria-expanded="false">Need help?</button>';
+    document.body.appendChild(box);
+    var toggle = $(".care-toggle", box), menu = $(".care-menu", box);
+    function head(text) { return '<b>Customer care</b><p>' + escapeHtml(text) + '</p>'; }
+    function emailLink() { return email ? '<a class="care-email" href="mailto:' + escapeHtml(email) + '">Prefer email? ' + escapeHtml(email) + '</a>' : ""; }
+    function stepOne() {
+      menu.innerHTML = head("What do you need help with?") + careTopics.map(function (topic, index) {
+        return '<button type="button" class="care-topic" data-care-topic="' + index + '">' + escapeHtml(topic.label) + '</button>';
+      }).join("") + '<small>We reply ' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '.</small>' + emailLink();
+      $$("[data-care-topic]", menu).forEach(function (button) {
+        button.addEventListener("click", function () { stepTwo(careTopics[Number(button.dataset.careTopic)]); });
+      });
+    }
+    function stepTwo(topic) {
+      menu.innerHTML = head(topic.label) + '<label>Your name<input type="text" name="name" autocomplete="name"></label><label>' + escapeHtml(topic.field) + (topic.short ? '<input type="text" name="detail">' : '<textarea name="detail" rows="3"></textarea>') + '</label>'
+        + (whatsappLink("") ? '<button type="button" class="care-send">Continue on WhatsApp</button>' : "") + '<button type="button" class="care-back">← Back</button>' + emailLink();
+      $(".care-back", menu).addEventListener("click", stepOne);
+      var send = $(".care-send", menu);
+      if (send) send.addEventListener("click", function () {
+        var name = $('[name="name"]', menu).value.trim();
+        var detail = $('[name="detail"]', menu).value.trim();
+        var text = "Hello Bukola Crystal, I need help with: " + topic.label + "." + (name ? "\nName: " + name : "") + (detail ? "\n" + topic.field.replace(/ \(.*\)$/, "") + ": " + detail : "");
+        window.open(whatsappLink(text), "_blank", "noopener");
+      });
+    }
+    stepOne();
+    toggle.addEventListener("click", function () {
+      menu.hidden = !menu.hidden;
+      toggle.setAttribute("aria-expanded", String(!menu.hidden));
+      if (!menu.hidden) stepOne();
+    });
+  }
+  function loadAnalytics() {
+    if (!CFG.analyticsToken || /admin/.test(location.pathname) || document.getElementById("cf-beacon")) return;
+    var script = document.createElement("script");
+    script.id = "cf-beacon";
+    script.defer = true;
+    script.src = "https://static.cloudflareinsights.com/beacon.min.js";
+    script.setAttribute("data-cf-beacon", JSON.stringify({ token: CFG.analyticsToken }));
+    document.head.appendChild(script);
+  }
   function footer() {
     var host = $("#site-footer");
     if (!host) return;
     var instagram = CFG.instagram || "https://www.instagram.com/";
-    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a></div><div class="footer-column"><b>Let’s talk</b><a href="book.html">Book a fitting</a><a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email the atelier</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div><div class="footer-column"><b>Legal</b>' + legalSections.map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
+    customerCareButton();
+    loadAnalytics();
+    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a></div><div class="footer-column"><b>Customer care</b><a href="book.html">Book a fitting</a>' + (whatsappLink("") ? '<a href="' + escapeHtml(whatsappLink("")) + '" target="_blank" rel="noopener noreferrer">WhatsApp us ↗</a>' : "") + '<a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email: ' + escapeHtml(CFG.email || "hello@example.com") + '</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div><div class="footer-column"><b>Legal</b>' + legalSections.map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
   }
 
   function accessoryArtwork(item) {
