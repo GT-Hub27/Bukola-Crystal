@@ -2815,7 +2815,7 @@
   function startVideo(video, source) {
     video.autoplay = true;
     video.setAttribute("autoplay", "");
-    video.src = source;
+    if (video.getAttribute("src") !== source) video.src = source;
     var playing = video.play && video.play();
     if (playing && playing.catch) playing.catch(function () {});
   }
@@ -3390,8 +3390,59 @@
     var loginForm = $("#supabase-login-form", root);
     var resetButton = $("[data-show-password-reset]", root);
     if (resetButton) resetButton.addEventListener("click", function () { renderPasswordResetRequest(root); });
-    var createCaptcha = setupAuthTurnstile(createForm);
-    var loginCaptcha = setupAuthTurnstile(loginForm);
+    var createCaptcha = null;
+    var loginCaptcha = null;
+    var panel = $(".supabase-auth-panel", root);
+    var grid = $(".supabase-auth-grid", root);
+    if (panel && grid && createForm && loginForm) {
+      // Pop-up sign in / create account: only one form (and one security check) is shown at a time.
+      panel.classList.add("is-popup");
+      panel.insertAdjacentHTML("beforeend", '<div class="auth-choice"><p>Sign in to see your orders, or create an account to order and save your inspiration.</p><div class="auth-choice-buttons"><button class="button" type="button" data-auth-open="login">Sign in</button><button class="button button-ghost" type="button" data-auth-open="create">Create account</button></div></div>');
+      grid.setAttribute("role", "dialog");
+      grid.setAttribute("aria-modal", "true");
+      grid.setAttribute("aria-label", "Sign in or create an account");
+      grid.hidden = true;
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "auth-popup-close";
+      close.setAttribute("aria-label", "Close");
+      close.textContent = "×";
+      grid.insertBefore(close, grid.firstChild);
+      var openAuth = function (which) {
+        grid.hidden = false;
+        document.body.classList.add("modal-open");
+        createForm.hidden = which !== "create";
+        loginForm.hidden = which !== "login";
+        if (which === "create" && !createCaptcha) createCaptcha = setupAuthTurnstile(createForm);
+        if (which === "login" && !loginCaptcha) loginCaptcha = setupAuthTurnstile(loginForm);
+        var first = $("input", which === "create" ? createForm : loginForm);
+        if (first) first.focus();
+      };
+      var closeAuth = function () {
+        grid.hidden = true;
+        document.body.classList.remove("modal-open");
+      };
+      $$("[data-auth-open]", panel).forEach(function (button) {
+        button.addEventListener("click", function () { openAuth(button.dataset.authOpen); });
+      });
+      close.addEventListener("click", closeAuth);
+      grid.addEventListener("click", function (event) { if (event.target === grid) closeAuth(); });
+      document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !grid.hidden) closeAuth(); });
+      var switchLink = function (form, which, text) {
+        var link = document.createElement("button");
+        link.type = "button";
+        link.className = "text-link auth-switch-link";
+        link.textContent = text;
+        link.addEventListener("click", function () { openAuth(which); });
+        form.appendChild(link);
+      };
+      switchLink(loginForm, "create", "New here? Create an account");
+      switchLink(createForm, "login", "Already have an account? Sign in");
+      openAuth(window.location.hash === "#supabase-create-form" ? "create" : "login");
+    } else {
+      createCaptcha = setupAuthTurnstile(createForm);
+      loginCaptcha = setupAuthTurnstile(loginForm);
+    }
     addRememberMeCheckbox(createForm, localStorage.getItem(supabaseRememberKey) === "true");
     addRememberMeCheckbox(loginForm, localStorage.getItem(supabaseRememberKey) === "true");
     if (createForm) createForm.addEventListener("submit", function (event) {
@@ -5670,8 +5721,8 @@
   // Pages show straight away; only signed-in, account sign-in and admin views wait for the online service.
   function mustWaitForBackend() {
     var page = document.body.dataset.page;
-    var ratesReady = restoreCachedRates();
-    return !ratesReady || page === "admin" || hasStoredSession()
+    restoreCachedRates();
+    return page === "admin" || hasStoredSession()
       || /^#(sign-in|supabase-)|access_token=|type=recovery/.test(window.location.hash)
       || /[?&]code=/.test(window.location.search);
   }
