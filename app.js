@@ -4516,6 +4516,8 @@
       return "<tr><td><b>" + escapeHtml(customer.full_name || "Customer") + "</b></td><td>" + escapeHtml(customer.email || "—") + "</td><td>" + escapeHtml(customer.phone || "—") + "</td><td>" + escapeHtml(formatDate(customer.registered_at)) + "</td></tr>";
     }).join("") + '</tbody></table></div>';
   }
+  // What the orders table is showing, kept so the view survives a refresh or a status change.
+  var adminOrderView = { query: "", status: "all", openId: "", limit: 25 };
   function renderAdminOrders() {
     var host = $("#admin-orders");
     if (!host) return;
@@ -4656,7 +4658,7 @@
           : order.payment_status === "refunded"
             ? '<p class="account-order-payment">Refund recorded</p>'
             : '<p class="account-order-payment">Payment pending</p>';
-        return '<article class="admin-order-card"><div class="admin-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><div class="admin-order-customer"><b>' + escapeHtml(order.customer_name) + '</b><a href="mailto:' + escapeHtml(order.customer_email) + '">' + escapeHtml(order.customer_email) + '</a><a href="tel:' + escapeHtml(order.phone) + '">' + escapeHtml(order.phone) + '</a><p>' + escapeHtml(order.shipping_address) + '</p></div><ul class="account-order-items">' + items + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + adminCancellationMarkup("order", order) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + history + '</ol></details><div class="admin-order-actions">' + actionMarkup + '</div></article>';
+        return '<article class="admin-order-card" data-order-card="' + escapeHtml(order.id) + '" hidden><div class="admin-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><small class="admin-order-fullid">ID: ' + escapeHtml(order.id) + '</small><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><div class="admin-order-customer"><b>' + escapeHtml(order.customer_name) + '</b><a href="mailto:' + escapeHtml(order.customer_email) + '">' + escapeHtml(order.customer_email) + '</a><a href="tel:' + escapeHtml(order.phone) + '">' + escapeHtml(order.phone) + '</a><p>' + escapeHtml(order.shipping_address) + '</p></div><ul class="account-order-items">' + items + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + adminCancellationMarkup("order", order) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + history + '</ol></details><div class="admin-order-actions">' + actionMarkup + '</div></article>';
       }).join("");
       var consultationCards = consultations.map(function (consultation) {
         var details = consultation.details && typeof consultation.details === "object" ? consultation.details : {};
@@ -4675,8 +4677,94 @@
           : consultation.payment_status === "refunded" ? "Refund recorded" : "Payment pending";
         return '<article class="admin-order-card"><div class="admin-order-heading"><div><p class="eyebrow">' + escapeHtml(consultation.request_type.replace(/_/g, " ")) + ' · ' + escapeHtml(consultation.status.replace(/_/g, " ")) + '</p><h3>' + escapeHtml(consultation.customer_name) + '</h3></div><time>' + escapeHtml(formatDate(consultation.created_at)) + '</time></div><div class="admin-order-customer"><a href="mailto:' + escapeHtml(consultation.customer_email) + '">' + escapeHtml(consultation.customer_email) + '</a><a href="tel:' + escapeHtml(consultation.phone) + '">' + escapeHtml(consultation.phone) + '</a><p>' + mode + ' · ' + appointment + '</p><p>Consultation fee: ' + escapeHtml(payment) + '</p>' + detailMarkup + '</div>' + adminCancellationMarkup("consultation", consultation) + '</article>';
       }).join("");
-      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + exchangeRateForm + '<form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + (orders.length ? '<div class="admin-order-list">' + cards + '</div>' : '<p class="empty-state">No customer orders have been placed yet.</p>') + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + customersMarkup + '</div>';
+      // Orders table: search by order ID (or customer details), filter by status, open one order at a time.
+      var orderFilters = [["all", "All orders"], ["action", "Needs my attention"], ["unpaid", "Awaiting payment"], ["payment_confirmed", "Paid, waiting to be accepted"], ["received", "Accepted"], ["shipped", "Shipped"], ["delivered", "Delivered"], ["cancelled", "Cancelled"]];
+      function orderStateLabel(order) {
+        if (order.cancellation_status === "requested") return "Cancellation requested";
+        if (order.payment_status === "refunded") return "Refunded";
+        if (order.payment_status === "pending" && order.status !== "cancelled") return "Awaiting payment";
+        return orderStatusLabel(order.status);
+      }
+      function orderNeedsAction(order) {
+        return order.cancellation_status === "requested" || (order.payment_status === "paid" && order.status === "payment_confirmed");
+      }
+      function orderMatchesFilter(order, filter) {
+        if (filter === "all") return true;
+        if (filter === "action") return orderNeedsAction(order);
+        if (filter === "unpaid") return order.payment_status === "pending" && order.status !== "cancelled";
+        return order.status === filter;
+      }
+      function orderMatchesQuery(order, query) {
+        var q = String(query || "").trim().toLowerCase().replace(/^#/, "");
+        if (!q) return true;
+        var haystack = [order.id, order.customer_name, order.customer_email, order.phone, order.tracking_number].join(" ").toLowerCase();
+        return q.split(/\s+/).every(function (part) { return haystack.indexOf(part) !== -1; });
+      }
+      function orderRowMarkup(order) {
+        var count = (order.order_items || []).reduce(function (sum, item) { return sum + Number(item.quantity || 0); }, 0);
+        var paid = order.payment_status === "paid" ? "Paid" : order.payment_status === "refunded" ? "Refunded" : "Pending";
+        var id = escapeHtml(order.id);
+        return '<tr class="' + (orderNeedsAction(order) ? "needs-action" : "") + '" data-open-order="' + id + '" tabindex="0"><td data-label="Order"><b>' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</b></td><td data-label="Date">' + escapeHtml(formatDate(order.created_at)) + '</td><td data-label="Customer">' + escapeHtml(order.customer_name) + '<small>' + escapeHtml(order.customer_email) + '</small></td><td data-label="Items">' + count + '</td><td data-label="Total">' + formatPrice(order.subtotal) + '</td><td data-label="Payment"><span class="admin-pill admin-pill-' + paid.toLowerCase() + '">' + paid + '</span></td><td data-label="Status"><span class="admin-pill">' + escapeHtml(orderStateLabel(order)) + '</span></td><td><button class="admin-btn" type="button" data-open-order="' + id + '">View</button></td></tr>';
+      }
+      var ordersTableMarkup = orders.length
+        ? '<div id="admin-orders-list-view"><div class="admin-orders-tools"><label class="admin-order-search">Find an order<input type="search" id="admin-order-search" placeholder="Order ID, name, email, phone or tracking number" autocomplete="off" spellcheck="false" value="' + escapeHtml(adminOrderView.query) + '"></label><label>Show<select id="admin-order-filter">' + orderFilters.map(function (entry) { return '<option value="' + entry[0] + '"' + (adminOrderView.status === entry[0] ? " selected" : "") + '>' + entry[1] + '</option>'; }).join("") + '</select></label><p class="admin-order-count" id="admin-order-count" role="status" aria-live="polite"></p></div><div class="admin-orders-table-wrap"><table class="admin-orders-table"><thead><tr><th>Order ID</th><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th><span class="visually-hidden">Open</span></th></tr></thead><tbody id="admin-orders-body"></tbody></table></div><p><button class="admin-btn" id="admin-orders-more" type="button" hidden>Show more orders</button></p></div><div id="admin-order-detail" hidden><p><button class="admin-btn" id="admin-order-back" type="button">← All orders</button></p><div class="admin-order-list">' + cards + '</div></div>'
+        : '<p class="empty-state">No customer orders have been placed yet.</p>';
+      function setupOrdersTable() {
+        var view = adminOrderView;
+        function applyView() {
+          var matches = orders.filter(function (order) { return orderMatchesFilter(order, view.status) && orderMatchesQuery(order, view.query); });
+          var shown = matches.slice(0, view.limit);
+          $("#admin-orders-body", host).innerHTML = shown.length
+            ? shown.map(orderRowMarkup).join("")
+            : '<tr><td colspan="8" class="empty-state">No orders match. Try a shorter ID or clear the filter.</td></tr>';
+          $("#admin-order-count", host).textContent = matches.length + " of " + orders.length + " orders";
+          $("#admin-orders-more", host).hidden = matches.length <= shown.length;
+          return matches;
+        }
+        function openOrder(id) {
+          var exists = !!id && orders.some(function (order) { return order.id === id; });
+          view.openId = exists ? id : "";
+          $("#admin-orders-list-view", host).hidden = exists;
+          $("#admin-order-detail", host).hidden = !exists;
+          $$("[data-order-card]", host).forEach(function (card) { card.hidden = !exists || card.dataset.orderCard !== id; });
+          if (exists) $("#admin-order-detail", host).scrollIntoView({ block: "start" });
+        }
+        $("#admin-order-search", host).addEventListener("input", function (event) {
+          view.query = event.target.value;
+          view.limit = 25;
+          applyView();
+        });
+        $("#admin-order-search", host).addEventListener("keydown", function (event) {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          var matches = applyView();
+          if (matches.length === 1) openOrder(matches[0].id);
+        });
+        $("#admin-order-filter", host).addEventListener("change", function (event) {
+          view.status = event.target.value;
+          view.limit = 25;
+          applyView();
+        });
+        $("#admin-orders-more", host).addEventListener("click", function () {
+          view.limit += 25;
+          applyView();
+        });
+        $("#admin-orders-body", host).addEventListener("click", function (event) {
+          var target = event.target.closest("[data-open-order]");
+          if (target) openOrder(target.dataset.openOrder);
+        });
+        $("#admin-orders-body", host).addEventListener("keydown", function (event) {
+          if (event.key !== "Enter") return;
+          var target = event.target.closest("[data-open-order]");
+          if (target) openOrder(target.dataset.openOrder);
+        });
+        $("#admin-order-back", host).addEventListener("click", function () { openOrder(""); });
+        applyView();
+        if (view.openId) openOrder(view.openId);
+      }
+      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + exchangeRateForm + '<form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + ordersTableMarkup + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + customersMarkup + '</div>';
       $("#admin-order-refresh", host).addEventListener("click", renderAdminOrders);
+      if (orders.length) setupOrdersTable();
       $("#admin-exchange-rate-form", host).addEventListener("submit", function (event) {
         event.preventDefault();
         var form = event.currentTarget;
