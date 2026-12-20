@@ -430,7 +430,78 @@
     }
     return Promise.resolve(value);
   }
-  function publishSiteContent(changes) {
+  var draftSections = {};
+  var draftLabels = { products: "Products", home: "Homepage", story: "Story", captions: "Captions", legal: "Legal", collections: "Collections" };
+  var draftTabs = { products: "catalog", home: "home", story: "story", captions: "captions", legal: "legal", collections: "collections" };
+  function draftCount() { return Object.keys(draftSections).length; }
+  function stageSiteContent(changes) {
+    Object.keys(changes).forEach(function (key) {
+      var value = changes[key];
+      draftSections[key] = true;
+      if (publishedContentLoaded) publishedContent[key] = value;
+      if (key === "products") {
+        works = value.works;
+        accessories = value.accessories;
+        write(keys.products, value);
+      } else if (keys[key]) write(keys[key], value);
+    });
+    applyHomeContent();
+    renderDraftBar();
+    return Promise.resolve({ staged: true });
+  }
+  function renderDraftBar() {
+    var root = $("#admin-root");
+    if (!root) return;
+    var bar = $("#draft-bar", root);
+    var names = Object.keys(draftSections);
+    $$(".admin-tab", root).forEach(function (tab) {
+      var pending = names.some(function (key) { return draftTabs[key] === tab.dataset.tab; });
+      tab.classList.toggle("has-draft", pending);
+    });
+    if (!names.length) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement("section");
+      bar.id = "draft-bar";
+      bar.className = "draft-bar";
+      var tabs = $(".admin-tabs", root);
+      if (tabs) tabs.parentNode.insertBefore(bar, tabs); else root.insertBefore(bar, root.firstChild);
+    }
+    bar.innerHTML = '<div><strong>' + names.length + (names.length === 1 ? " section has" : " sections have") + ' changes not yet published</strong><p>Keep editing. Nothing goes live until you press Publish all.</p><p class="draft-list">' + names.map(function (key) { return '<button type="button" class="draft-chip" data-draft-go="' + draftTabs[key] + '">' + escapeHtml(draftLabels[key] || key) + '</button>'; }).join("") + '</p><p class="draft-status" aria-live="polite"></p></div><div class="draft-actions"><button type="button" class="button" id="draft-publish">Publish all changes <span>↗</span></button><button type="button" class="admin-btn" id="draft-discard">Discard all</button></div>';
+    $$("[data-draft-go]", bar).forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        var tab = $('.admin-tab[data-tab="' + chip.dataset.draftGo + '"]', root);
+        if (tab) tab.click();
+      });
+    });
+    $("#draft-discard", bar).addEventListener("click", function () {
+      if (window.confirm("Throw away all unpublished changes? The page will reload.")) { draftSections = {}; location.reload(); }
+    });
+    $("#draft-publish", bar).addEventListener("click", function () {
+      var status = $(".draft-status", bar);
+      var button = $("#draft-publish", bar);
+      if (!githubToken) { status.textContent = "Connect GitHub (or use secure server publishing) above first, then press Publish all again."; return; }
+      button.disabled = true;
+      status.textContent = "Publishing everything…";
+      publishSiteContentNow({}).then(function () {
+        var hadProducts = !!draftSections.products;
+        draftSections = {};
+        return (hadProducts ? syncCatalogIfAdmin().then(function () { return ""; }).catch(function (e) { return e.message || "The online order catalog could not be updated."; }) : Promise.resolve("")).then(function (syncError) {
+          renderDraftBar();
+          renderCatalogEditor(); renderCollectionsEditor(); renderLegalEditor(); renderHomeEditor(); renderCaptionEditor();
+          record("site_published_all");
+          setGitHubStatus(syncError ? "Published, but the online order catalog could not be updated: " + syncError : "All changes published. The site updates after the deployment finishes.");
+        });
+      }).catch(function (error) {
+        button.disabled = false;
+        status.textContent = "We couldn’t publish: " + error.message + " Your changes are still saved here.";
+      });
+    });
+  }
+  window.addEventListener("beforeunload", function (event) {
+    if (draftCount()) { event.preventDefault(); event.returnValue = ""; }
+  });
+  function publishSiteContent(changes) { return stageSiteContent(changes); }
+  function publishSiteContentNow(changes) {
     if (!githubToken) return Promise.reject(new Error("Connect GitHub before saving changes to the live site."));
     var content = {
       products: { works: works, accessories: accessories },
@@ -475,7 +546,7 @@
       activeTab = ordersTab;
       $$(".admin-tab", root).forEach(function (tab) {
         tab.classList.toggle("active", tab === ordersTab);
-        var visible = tab === ordersTab;
+        var visible = tab === ordersTab || tab.dataset.tab === "bookings" || tab.dataset.tab === "customers";
         tab.hidden = !visible;
         tab.style.display = visible ? "" : "none";
       });
@@ -485,10 +556,10 @@
         tab.style.display = "";
       });
     }
-    var ordersSelected = activeTab && activeTab.dataset.tab === "orders";
+    var ordersSelected = !!activeTab && onlineTabTarget(activeTab.dataset.tab).section === "orders";
     Array.prototype.slice.call(root.children).forEach(function (element) {
       if (element.classList.contains("admin-section")) {
-        var visible = (connected && activeTab && element.id === "admin-" + activeTab.dataset.tab)
+        var visible = (connected && activeTab && element.id === "admin-" + onlineTabTarget(activeTab.dataset.tab).section)
           || (!connected && ordersSelected && element.id === "admin-orders");
         element.hidden = !visible;
         element.style.display = visible ? "" : "none";
@@ -501,6 +572,13 @@
         element.style.display = connected ? "" : "none";
       }
     });
+  }
+  function onlineTabTarget(tabName) {
+    if (!supabaseIsConfigured()) return { section: tabName, part: "" };
+    if (tabName === "orders") return { section: "orders", part: "orders" };
+    if (tabName === "bookings") return { section: "orders", part: "fittings" };
+    if (tabName === "customers") return { section: "orders", part: "signups" };
+    return { section: tabName, part: "" };
   }
   function setupGitHubPublisher(root) {
     var github = CFG.github || {};
@@ -882,7 +960,7 @@
     function row(theme) {
       return '<div class="home-admin-panel-editor" data-collection-row="' + escapeHtml(theme.slug) + '"><div class="story-admin-fields"><label class="story-admin-field">Collection name<input data-collection-name value="' + escapeHtml(theme.name) + '" maxlength="40" required></label><label class="story-admin-field">Short description<input data-collection-text value="' + escapeHtml(theme.description) + '" maxlength="200"></label></div>' + (theme.page ? '<p class="catalog-help">Page: <a href="' + escapeHtml(theme.page) + '">' + escapeHtml(theme.page) + '</a></p>' : "") + (theme.builtIn ? "" : '<button class="admin-btn" type="button" data-collection-delete>Remove collection</button>') + '</div>';
     }
-    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">YOUR COLLECTIONS</p><h2>Name and add collections</h2><p class="catalog-help">Rename a collection, or add a new one. It appears in the menu with its own page. Then pick it as the collection for a piece in the Products tab. To feature it on the homepage, paste its page address into a homepage button link.</p><form id="collections-form" class="story-admin-form"><div data-collection-rows>' + collectionThemes.map(row).join("") + '</div><button class="admin-btn" type="button" data-collection-add>Add a collection</button><div class="product-form-actions"><button class="button" type="submit">Publish collections <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">YOUR COLLECTIONS</p><h2>Name and add collections</h2><p class="catalog-help">Rename a collection, or add a new one. It appears in the menu with its own page. Then pick it as the collection for a piece in the Products tab. To feature it on the homepage, paste its page address into a homepage button link.</p><form id="collections-form" class="story-admin-form"><div data-collection-rows>' + collectionThemes.map(row).join("") + '</div><button class="admin-btn" type="button" data-collection-add>Add a collection</button><div class="product-form-actions"><button class="button" type="submit">Save collections to draft <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
     var form = $("#collections-form", host);
     var message = $(".home-save-message", form);
     form.addEventListener("click", function (event) {
@@ -914,16 +992,16 @@
         return { slug: slug, name: name, category: previous ? previous.category : slug, description: $("[data-collection-text]", element).value.trim() };
       }).filter(function (entry) { return entry.name; });
       if (problem) { message.textContent = problem; return; }
-      message.textContent = "Publishing collections to GitHub…";
+      message.textContent = "Saving to draft…";
       publishSiteContent({ collections: updated }).then(function () {
         collectionThemes = getCollections();
         renderCollectionsEditor();
         renderCatalogEditor();
         renderHomeEditor();
-        $(".home-save-message", host).textContent = "Published. The site will update after GitHub Pages finishes deploying.";
-        setGitHubStatus("Collection changes committed. GitHub Pages deployment is in progress.");
+        $(".home-save-message", host).textContent = "Added to your draft. Nothing is live yet. Press Publish all changes at the top when you are done.";
+        setGitHubStatus("Collection changes saved to draft.");
       }).catch(function (error) {
-        message.textContent = "We couldn’t publish the collections: " + error.message;
+        message.textContent = "We couldn’t save the collections: " + error.message;
       });
     });
   }
@@ -2208,22 +2286,21 @@
       }).join("") + '</div></div></details>';
     }).join("") + '<details class="story-admin-group"><summary>Short legal notices around the site</summary><div class="story-admin-group-content"><div class="story-admin-fields">' + Object.keys(noticeLabels).map(function (field) {
       return '<label class="story-admin-field story-admin-field-wide">' + escapeHtml(noticeLabels[field]) + '<textarea data-legal-field="notices.' + field + '" rows="2">' + escapeHtml(content.notices[field]) + '</textarea></label>';
-    }).join("") + '</div></div></details><div class="product-form-actions"><button class="button" type="submit">Publish legal changes <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+    }).join("") + '</div></div></details><div class="product-form-actions"><button class="button" type="submit">Save legal changes to draft <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
     var form = $("#legal-editor-form", host);
     var message = $(".home-save-message", form);
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      if (!githubToken) { message.textContent = "Connect GitHub above before publishing legal changes."; return; }
       var updated = getLegalContent();
       $$("[data-legal-field]", form).forEach(function (input) {
         var parts = input.dataset.legalField.split(".");
         updated[parts[0]][parts[1]] = input.value.trim();
       });
-      message.textContent = "Publishing legal changes to GitHub…";
+      message.textContent = "Saving to draft…";
       publishSiteContent({ legal: updated }).then(function () {
         renderLegalEditor();
-        $(".home-save-message", host).textContent = "Published. The site will update after GitHub Pages finishes deploying.";
-        setGitHubStatus("Legal changes committed. GitHub Pages deployment is in progress.");
+        $(".home-save-message", host).textContent = "Added to your draft. Nothing is live yet. Press Publish all changes at the top when you are done.";
+        setGitHubStatus("Legal changes saved to draft.");
       }).catch(function (error) {
         message.textContent = "We couldn’t publish the legal changes: " + error.message;
       });
@@ -3975,6 +4052,8 @@
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-legal" hidden></section>');
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="orders">Orders</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-orders" hidden></section>');
+    $("#admin-orders", root).dataset.part = "orders";
+    startAdminWatch();
     setAdminAccess(false);
     if (supabaseIsConfigured()) renderAdminOrders();
     refreshAdmin();
@@ -3986,14 +4065,16 @@
     renderCollectionsEditor();
     $$(".admin-tab", root).forEach(function (tab) {
       tab.addEventListener("click", function () {
-        if (!githubToken && tab.dataset.tab !== "orders") return;
+        var target = onlineTabTarget(tab.dataset.tab);
+        if (!githubToken && target.section !== "orders") return;
         $$(".admin-tab", root).forEach(function (button) { button.classList.toggle("active", button === tab); });
+        if (target.part && $("#admin-orders", root)) $("#admin-orders", root).dataset.part = target.part;
         $$(".admin-section", root).forEach(function (section) {
-          var visible = section.id === "admin-" + tab.dataset.tab;
+          var visible = section.id === "admin-" + target.section;
           section.hidden = !visible;
           section.style.display = visible ? "" : "none";
         });
-        if (tab.dataset.tab === "orders") renderAdminOrders();
+        if (target.section === "orders") renderAdminOrders();
       });
     });
     $("#admin-export").addEventListener("click", exportBookings);
@@ -4027,7 +4108,7 @@
     var rows = products.map(function (entry) {
       return '<tr><td>' + escapeHtml(entry.item.name) + '</td><td>' + (entry.kind === "design" ? "Custom design" : "Accessory") + '</td><td>' + escapeHtml(entry.item.category) + '</td><td>' + productFulfillmentLabel(entry.item, entry.kind === "accessory") + '</td><td><button class="admin-btn" type="button" data-product-edit="' + entry.kind + ':' + escapeHtml(entry.item.id) + '">Edit</button> <button class="admin-btn" type="button" data-product-delete="' + entry.kind + ':' + escapeHtml(entry.item.id) + '">Remove</button></td></tr>';
     }).join("");
-    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">KEEP THE COLLECTION CURRENT</p><h2>Add or edit products</h2><p class="catalog-help">Changes publish to the shared storefront through GitHub Pages. Use image paths in the site assets folder or HTTPS image URLs; uploaded images are added to the repository.</p><form id="product-form" class="product-form"><input type="hidden" name="id"><div class="product-editor-grid"><label>Product type<select name="kind"><option value="design">Custom design</option><option value="accessory">Accessory</option></select></label><label>Name<input name="name" required></label><label>Category<input name="category" required placeholder="Evening, Bags, Hair…"></label><label>Main image path<input name="image" placeholder="assets/my-design.jpg"></label><label class="product-extra-images">More picture paths<input name="images" placeholder="assets/detail-1.jpg, assets/detail-2.jpg"></label><label data-product-field="design">Made for<textarea name="recipient" rows="2"></textarea></label><label data-product-field="accessory">Accessory artwork<select name="type"><option value="clutch">Clutch</option><option value="headwrap">Headwrap</option><option value="tote">Tote</option><option value="necklace">Necklace</option><option value="scrunchie">Scrunchie</option></select></label><label data-product-field="accessory">Price in ₦<input name="price" type="number" min="0" step="1"></label><label>Tagline<input name="tagline"></label><label class="product-description">Description<textarea name="description" rows="3"></textarea></label></div><div class="product-form-actions"><button class="button" type="submit">Publish product <span>↗</span></button><button class="admin-btn" id="product-cancel-edit" type="button" hidden>Cancel edit</button><span class="product-save-message" aria-live="polite"></span></div></form></div><div class="admin-panel"><h2>Current products · ' + products.length + '</h2>' + (products.length ? '<div class="admin-table-wrap"><table class="admin-table product-admin-table"><thead><tr><th>Name</th><th>Type</th><th>Category</th><th>Fulfilment</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="empty-state">No products in the catalog yet.</p>') + '</div>';
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">KEEP THE COLLECTION CURRENT</p><h2>Add or edit products</h2><p class="catalog-help">Changes publish to the shared storefront through GitHub Pages. Use image paths in the site assets folder or HTTPS image URLs; uploaded images are added to the repository.</p><form id="product-form" class="product-form"><input type="hidden" name="id"><div class="product-editor-grid"><label>Product type<select name="kind"><option value="design">Custom design</option><option value="accessory">Accessory</option></select></label><label>Name<input name="name" required></label><label>Category<input name="category" required placeholder="Evening, Bags, Hair…"></label><label>Main image path<input name="image" placeholder="assets/my-design.jpg"></label><label class="product-extra-images">More picture paths<input name="images" placeholder="assets/detail-1.jpg, assets/detail-2.jpg"></label><label data-product-field="design">Made for<textarea name="recipient" rows="2"></textarea></label><label data-product-field="accessory">Accessory artwork<select name="type"><option value="clutch">Clutch</option><option value="headwrap">Headwrap</option><option value="tote">Tote</option><option value="necklace">Necklace</option><option value="scrunchie">Scrunchie</option></select></label><label data-product-field="accessory">Price in ₦<input name="price" type="number" min="0" step="1"></label><label>Tagline<input name="tagline"></label><label class="product-description">Description<textarea name="description" rows="3"></textarea></label></div><div class="product-form-actions"><button class="button" type="submit">Save product to draft <span>↗</span></button><button class="admin-btn" id="product-cancel-edit" type="button" hidden>Cancel edit</button><span class="product-save-message" aria-live="polite"></span></div></form></div><div class="admin-panel"><h2>Current products · ' + products.length + '</h2>' + (products.length ? '<div class="admin-table-wrap"><table class="admin-table product-admin-table"><thead><tr><th>Name</th><th>Type</th><th>Category</th><th>Fulfilment</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="empty-state">No products in the catalog yet.</p>') + '</div>';
     var panels = $$(".admin-panel", host);
     $("h2", panels[0]).textContent = "Add or edit " + sectionName;
     $("h2", panels[1]).textContent = (activeKind === "accessory" ? "Current accessories" : "Current collection products") + " · " + products.length;
@@ -4408,20 +4489,16 @@
       }
       if (index === -1) target.unshift(item);
       else target[index] = item;
-      message.textContent = "Publishing product to GitHub…";
+      message.textContent = "Saving to draft…";
       publishSiteContent({ products: { works: nextWorks, accessories: nextAccessories } }).then(function () {
-        return syncCatalogIfAdmin().then(function () { return ""; }).catch(function (error) {
-          return error.message || "The online order catalog could not be updated.";
-        });
+        return "";
       }).then(function (syncError) {
         record(index === -1 ? "product_added" : "product_updated", item.name);
         renderCatalogEditor(activeKind);
         renderCaptionEditor();
-        setGitHubStatus(syncError
-          ? "Product published to the storefront, but the online order catalog could not be updated: " + syncError
-          : "Product published to GitHub. GitHub Pages will update after deployment finishes.");
+        setGitHubStatus("Product saved to draft. Add, edit or delete more, then press Publish all changes.");
       }).catch(function (error) {
-        message.textContent = "We couldn’t publish this product: " + error.message;
+        message.textContent = "We couldn’t save this product: " + error.message;
       });
     });
     $("#product-cancel-edit", host).addEventListener("click", function () { renderCatalogEditor(activeKind); });
@@ -4461,25 +4538,17 @@
     });
     $$("[data-product-delete]", host).forEach(function (button) {
       button.addEventListener("click", function () {
-        if (!window.confirm("Remove this product from the storefront catalog?")) return;
+        if (!window.confirm("Remove this product from your draft? It leaves the live site when you publish.")) return;
         var parts = button.dataset.productDelete.split(":");
-        if (!githubToken) {
-          setGitHubStatus("Connect GitHub above before removing products.");
-          return;
-        }
         var nextWorks = works.filter(function (item) { return !(parts[0] === "design" && item.id === parts[1]); });
         var nextAccessories = accessories.filter(function (item) { return !(parts[0] === "accessory" && item.id === parts[1]); });
         publishSiteContent({ products: { works: nextWorks, accessories: nextAccessories } }).then(function () {
-          return syncCatalogIfAdmin().then(function () { return ""; }).catch(function (error) {
-            return error.message || "The online order catalog could not be updated.";
-          });
+          return "";
         }).then(function (syncError) {
           record("product_removed", itemName(parts[1]));
           renderCatalogEditor(activeKind);
           renderCaptionEditor();
-          setGitHubStatus(syncError
-            ? "Product removed from the storefront, but the online order catalog could not be updated: " + syncError
-            : "Product removed from the live catalog. GitHub Pages will update after deployment finishes.");
+          setGitHubStatus("Product removal saved to draft. Press Publish all changes when you are ready.");
         }).catch(function (error) {
           setGitHubStatus("Could not remove product: " + error.message);
         });
@@ -4518,6 +4587,51 @@
   }
   // What the orders table is showing, kept so the view survives a refresh or a status change.
   var adminOrderView = { query: "", status: "all", openId: "", limit: 25 };
+  var adminWatch = { timer: null, signature: "", busy: false };
+  function adminActivityNotice(text, onClick) {
+    var note = $("#admin-activity-note");
+    if (!text) { if (note) note.remove(); return; }
+    if (!note) {
+      note = document.createElement("button");
+      note.id = "admin-activity-note";
+      note.type = "button";
+      note.className = "admin-activity-note";
+      document.body.appendChild(note);
+    }
+    note.textContent = text;
+    note.onclick = onClick;
+  }
+  function startAdminWatch() {
+    if (adminWatch.timer || !supabaseIsConfigured()) return;
+    function check() {
+      var host = $("#admin-orders");
+      if (adminWatch.busy || !host || host.hidden || host.style.display === "none" || document.hidden || !supabaseClient) return;
+      adminWatch.busy = true;
+      Promise.all([
+        supabaseClient.from("orders").select("id, status, payment_status, cancellation_status, paid_at").order("created_at", { ascending: false }).limit(500),
+        supabaseClient.from("consultation_requests").select("id, status, payment_status, cancellation_status").order("created_at", { ascending: false }).limit(500),
+        supabaseClient.rpc("admin_list_customers")
+      ]).then(function (r) {
+        if (r[0].error || r[1].error || r[2].error) return;
+        var signature = JSON.stringify([r[0].data, r[1].data, (r[2].data || []).map(function (c) { return c.user_id; })]);
+        var changed = adminWatch.signature && signature !== adminWatch.signature;
+        adminWatch.signature = signature;
+        if (!changed) return;
+        var active = document.activeElement;
+        var typing = active && host.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+        if (typing) {
+          adminActivityNotice("New activity — tap to refresh", function () { adminActivityNotice(""); renderAdminOrders(); });
+        } else {
+          adminActivityNotice("");
+          renderAdminOrders();
+          adminActivityNotice("Updated just now", function () { adminActivityNotice(""); });
+          setTimeout(function () { adminActivityNotice(""); }, 4000);
+        }
+      }).catch(function () {}).then(function () { adminWatch.busy = false; });
+    }
+    adminWatch.timer = setInterval(check, 45000);
+    setTimeout(check, 3000);
+  }
   function renderAdminOrders() {
     var host = $("#admin-orders");
     if (!host) return;
@@ -4704,7 +4818,7 @@
         var count = (order.order_items || []).reduce(function (sum, item) { return sum + Number(item.quantity || 0); }, 0);
         var paid = order.payment_status === "paid" ? "Paid" : order.payment_status === "refunded" ? "Refunded" : "Pending";
         var id = escapeHtml(order.id);
-        return '<tr class="' + (orderNeedsAction(order) ? "needs-action" : "") + '" data-open-order="' + id + '" tabindex="0"><td data-label="Order"><b>' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</b></td><td data-label="Date">' + escapeHtml(formatDate(order.created_at)) + '</td><td data-label="Customer">' + escapeHtml(order.customer_name) + '<small>' + escapeHtml(order.customer_email) + '</small></td><td data-label="Items">' + count + '</td><td data-label="Total">' + formatPrice(order.subtotal) + '</td><td data-label="Payment"><span class="admin-pill admin-pill-' + paid.toLowerCase() + '">' + paid + '</span></td><td data-label="Status"><span class="admin-pill">' + escapeHtml(orderStateLabel(order)) + '</span></td><td><button class="admin-btn" type="button" data-open-order="' + id + '">View</button></td></tr>';
+        return '<tr class="' + (orderNeedsAction(order) ? "needs-action" : "") + '" data-open-order="' + id + '" tabindex="0"><td data-label="Order"><b>' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</b></td><td data-label="Date">' + escapeHtml(formatDate(order.created_at)) + '</td><td data-label="Customer">' + escapeHtml(order.customer_name) + '<small>' + escapeHtml(order.customer_email) + '</small></td><td data-label="Items"><span class="admin-thumbs">' + (order.order_items || []).slice(0, 3).map(function (item) { return item.image && !/^\s*javascript:/i.test(item.image) ? '<img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name || "Item") + '" title="' + escapeHtml(item.product_name || "Item") + '" loading="lazy">' : '<i class="admin-thumb-empty"></i>'; }).join("") + '</span> <small>' + count + (count === 1 ? " item" : " items") + '</small></td><td data-label="Total">' + formatPrice(order.subtotal) + '</td><td data-label="Payment"><span class="admin-pill admin-pill-' + paid.toLowerCase() + '">' + paid + '</span></td><td data-label="Status"><span class="admin-pill">' + escapeHtml(orderStateLabel(order)) + '</span></td><td><button class="admin-btn" type="button" data-open-order="' + id + '">View</button></td></tr>';
       }
       var ordersTableMarkup = orders.length
         ? '<div id="admin-orders-list-view"><div class="admin-orders-tools"><label class="admin-order-search">Find an order<input type="search" id="admin-order-search" placeholder="Order ID, name, email, phone or tracking number" autocomplete="off" spellcheck="false" value="' + escapeHtml(adminOrderView.query) + '"></label><label>Show<select id="admin-order-filter">' + orderFilters.map(function (entry) { return '<option value="' + entry[0] + '"' + (adminOrderView.status === entry[0] ? " selected" : "") + '>' + entry[1] + '</option>'; }).join("") + '</select></label><p class="admin-order-count" id="admin-order-count" role="status" aria-live="polite"></p></div><div class="admin-orders-table-wrap"><table class="admin-orders-table"><thead><tr><th>Order ID</th><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th><span class="visually-hidden">Open</span></th></tr></thead><tbody id="admin-orders-body"></tbody></table></div><p><button class="admin-btn" id="admin-orders-more" type="button" hidden>Show more orders</button></p></div><div id="admin-order-detail" hidden><p><button class="admin-btn" id="admin-order-back" type="button">← All orders</button></p><div class="admin-order-list">' + cards + '</div></div>'
@@ -4762,7 +4876,7 @@
         applyView();
         if (view.openId) openOrder(view.openId);
       }
-      host.innerHTML = '<div class="admin-panel"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + exchangeRateForm + '<form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + ordersTableMarkup + '<div class="section-heading"><div><p class="eyebrow">CONSULTATION REQUESTS</p><h2>Consultations · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + customersMarkup + '</div>';
+      host.innerHTML = '<div class="admin-panel"><div data-orders-part="orders"><div class="admin-order-toolbar"><div><p class="eyebrow">CUSTOMER PURCHASES</p><h2>Orders · ' + orders.length + '</h2></div><button class="admin-btn" id="admin-order-refresh" type="button">Refresh orders</button><button class="admin-btn" id="admin-order-signout" type="button">Sign out of online admin</button></div>' + exchangeRateForm + '<form class="admin-consultation-fee-form" id="admin-consultation-fee-form"><label>Consultation fee (NGN)<input name="fee_ngn" type="number" min="1" step="1" value="' + configuredConsultationFee + '" required></label><div class="admin-consultation-fee-actions"><button class="admin-btn" type="submit">Save consultation fee</button><span class="form-message" role="status" aria-live="polite"></span></div></form><p class="catalog-help">New consultation payments will use this fee. Email notifications are queued but will not be delivered until an email provider is configured.</p>' + ordersTableMarkup + '</div><div data-orders-part="fittings"><div class="section-heading"><div><p class="eyebrow">ONLINE REQUESTS</p><h2>Fitting and consultation requests · ' + consultations.length + '</h2></div></div>' + (consultations.length ? '<div class="admin-order-list">' + consultationCards + '</div>' : '<p class="empty-state">No consultation requests yet.</p>') + '</div><div data-orders-part="signups">' + customersMarkup + '</div></div>';
       $("#admin-order-refresh", host).addEventListener("click", renderAdminOrders);
       if (orders.length) setupOrdersTable();
       $("#admin-exchange-rate-form", host).addEventListener("submit", function (event) {
@@ -4967,7 +5081,7 @@
       field("wornSparkle.intro", "Optional introduction", content.wornSparkle.intro, true) +
       field("wornSparkle.linkLabel", "Button label", content.wornSparkle.linkLabel) +
       field("wornSparkle.linkHref", "Button link", content.wornSparkle.linkHref) +
-      '</div><div class="home-admin-looks" data-home-looks>' + content.wornSparkle.looks.map(lookMarkup).join("") + '</div><button class="admin-btn home-admin-add-look" type="button" data-home-look-add>Add a worn look</button>' + videoField("wornSparkle.video", content.wornSparkle.video) + '</div></details>' + extraGroups + '<div class="product-form-actions"><button class="button" type="submit">Publish homepage changes <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+      '</div><div class="home-admin-looks" data-home-looks>' + content.wornSparkle.looks.map(lookMarkup).join("") + '</div><button class="admin-btn home-admin-add-look" type="button" data-home-look-add>Add a worn look</button>' + videoField("wornSparkle.video", content.wornSparkle.video) + '</div></details>' + extraGroups + '<div class="product-form-actions"><button class="button" type="submit">Save homepage to draft <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
     var form = $("#home-editor-form", host);
     var message = $(".home-save-message", form);
     form.insertAdjacentHTML("afterbegin", '<details class="story-admin-group" data-button-texts open><summary>Homepage button text</summary><div class="story-admin-group-content"><div class="story-admin-fields"></div></div></details>');
@@ -5183,14 +5297,14 @@
         message.textContent = "The collection button link must use a site path or a secure HTTPS URL.";
         return;
       }
-      message.textContent = "Publishing homepage changes to GitHub…";
+      message.textContent = "Saving to draft…";
       publishSiteContent({ home: updated }).then(function () {
         renderHomeEditor();
         record("home_content_updated");
-        $(".home-save-message", $("#home-editor-form")).textContent = "Published. The homepage will update after GitHub Pages finishes deploying.";
-        setGitHubStatus("Homepage changes committed. GitHub Pages deployment is in progress.");
+        $(".home-save-message", $("#home-editor-form")).textContent = "Added to your draft. Nothing is live yet. Press Publish all changes at the top when you are done.";
+        setGitHubStatus("Homepage changes saved to draft.");
       }).catch(function (error) {
-        message.textContent = "We couldn’t publish the homepage changes: " + error.message;
+        message.textContent = "We couldn’t save the homepage changes: " + error.message;
       });
     });
   }
@@ -5384,7 +5498,7 @@
       }
       if (Object.keys(images).length !== Object.keys(storyDefaults.images).length) return;
       $$("[data-story-alt-input]", form).forEach(function (field) { alts[field.dataset.storyAltInput] = field.value.trim(); });
-      message.textContent = "Publishing story changes to GitHub…";
+      message.textContent = "Saving to draft…";
       publishSiteContent({ story: { copy: copy, images: images, alts: alts } }).then(function () {
         var storedStory = read(keys.story, {});
         $$("[data-story-image-input]", form).forEach(function (field) {
@@ -5392,10 +5506,10 @@
           field.dispatchEvent(new Event("input"));
         });
         record("story_content_updated");
-        message.textContent = "Published. The live page will update after GitHub Pages finishes deploying.";
-        setGitHubStatus("Story changes committed. GitHub Pages deployment is in progress.");
+        message.textContent = "Added to your draft. Nothing is live yet. Press Publish all changes at the top when you are done.";
+        setGitHubStatus("Story changes saved to draft.");
       }).catch(function (error) {
-        message.textContent = "We couldn’t publish the story changes: " + error.message;
+        message.textContent = "We couldn’t save the story changes: " + error.message;
       });
     });
   }
@@ -5406,7 +5520,7 @@
     host.innerHTML = '<div class="admin-panel"><p class="eyebrow">THE WORDS THAT MAKE IT HERS</p><h2>Design captions</h2><p style="font-size:11px;color:var(--muted)">Personalise each design’s tagline and who it was made for. Save to publish changes to the live site.</p><form id="caption-form">' + works.map(function (item) {
       var text = captions[item.id] || {};
       return '<div class="caption-editor"><h3>' + escapeHtml(item.name) + '</h3><label>Tagline<input data-caption="' + item.id + '" data-field="tagline" value="' + escapeHtml(text.tagline || item.tagline) + '"></label><label>Who it’s for<textarea data-caption="' + item.id + '" data-field="recipient" rows="2">' + escapeHtml(text.recipient || item.recipient) + '</textarea></label></div>';
-    }).join("") + '<button class="button" type="submit">Save design captions <span>↗</span></button><span class="caption-save-message" aria-live="polite"></span></form></div>';
+    }).join("") + '<button class="button" type="submit">Save captions to draft <span>↗</span></button><span class="caption-save-message" aria-live="polite"></span></form></div>';
     $("#caption-form").addEventListener("submit", function (event) {
       event.preventDefault();
       var updated = {};
@@ -5416,14 +5530,13 @@
         updated[id][input.dataset.field] = input.value.trim();
       });
       var message = $(".caption-save-message", host);
-      if (!githubToken) { message.textContent = "Connect GitHub above before publishing captions."; return; }
-      message.textContent = "Publishing captions to GitHub…";
+      message.textContent = "Saving to draft…";
       publishSiteContent({ captions: updated }).then(function () {
         record("captions_updated");
-        message.textContent = "Published. Your design captions will update after GitHub Pages deploys.";
-        setGitHubStatus("Design captions committed. GitHub Pages deployment is in progress.");
+        message.textContent = "Added to your draft. Nothing is live yet. Press Publish all changes at the top when you are done.";
+        setGitHubStatus("Captions saved to draft.");
       }).catch(function (error) {
-        message.textContent = "Could not publish captions: " + error.message;
+        message.textContent = "Could not save captions: " + error.message;
       });
     });
   }
