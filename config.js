@@ -3,6 +3,8 @@ window.CRYSTAL_CONFIG = {
   email: "geeteee420@gmail.com",
   instagram: "https://www.instagram.com/bukolacrystalsofficial/",
   instagramHandle: "@bukolacrystalsofficial",
+  whatsapp: "2347026973893",
+  analyticsToken: "",
   studio: "Lagos, Nigeria",
   hours: "Monday–Saturday, 10am–6pm",
   github: {
