@@ -2,7 +2,7 @@
   "use strict";
 
   var CFG = window.CRYSTAL_CONFIG || {};
-  var keys = { collections: "crystal_collections", legal: "crystal_legal", customers: "crystal_customers", bookings: "crystal_bookings", events: "crystal_events", inspiration: "crystal_inspiration", captions: "crystal_captions", products: "crystal_products", story: "crystal_story", home: "crystal_home", accounts: "crystal_accounts", cart: "crystal_cart", rememberedEmail: "crystal_remembered_email" };
+  var keys = { collections: "crystal_collections", leadTimes: "crystal_leadtimes", legal: "crystal_legal", customers: "crystal_customers", bookings: "crystal_bookings", events: "crystal_events", inspiration: "crystal_inspiration", captions: "crystal_captions", products: "crystal_products", story: "crystal_story", home: "crystal_home", accounts: "crystal_accounts", cart: "crystal_cart", rememberedEmail: "crystal_remembered_email" };
   var supabaseRememberKey = "crystal_remember_online_session";
   var currencyPreferenceKey = "crystal_display_currency";
   var supportedCurrencies = ["NGN", "EUR", "USD", "GBP"];
@@ -163,7 +163,7 @@
 
   function read(key, fallback) {
     if (publishedContentLoaded) {
-      var contentKey = key === keys.products ? "products" : key === keys.story ? "story" : key === keys.home ? "home" : key === keys.captions ? "captions" : key === keys.legal ? "legal" : key === keys.collections ? "collections" : "";
+      var contentKey = key === keys.products ? "products" : key === keys.story ? "story" : key === keys.home ? "home" : key === keys.captions ? "captions" : key === keys.legal ? "legal" : key === keys.collections ? "collections" : key === keys.leadTimes ? "leadTimes" : "";
       if (contentKey && Object.prototype.hasOwnProperty.call(publishedContent, contentKey)) return publishedContent[contentKey];
     }
     try {
@@ -431,8 +431,8 @@
     return Promise.resolve(value);
   }
   var draftSections = {};
-  var draftLabels = { products: "Products", home: "Homepage", story: "Story", captions: "Captions", legal: "Legal", collections: "Collections" };
-  var draftTabs = { products: "catalog", home: "home", story: "story", captions: "captions", legal: "legal", collections: "collections" };
+  var draftLabels = { products: "Products", home: "Homepage", story: "Story", captions: "Captions", legal: "Legal", collections: "Collections", leadTimes: "Delivery times" };
+  var draftTabs = { products: "catalog", home: "home", story: "story", captions: "captions", legal: "legal", collections: "collections", leadTimes: "leadtimes" };
   function draftCount() { return Object.keys(draftSections).length; }
   function stageSiteContent(changes) {
     Object.keys(changes).forEach(function (key) {
@@ -487,7 +487,7 @@
         draftSections = {};
         return (hadProducts ? syncCatalogIfAdmin().then(function () { return ""; }).catch(function (e) { return e.message || "The online order catalog could not be updated."; }) : Promise.resolve("")).then(function (syncError) {
           renderDraftBar();
-          renderCatalogEditor(); renderCollectionsEditor(); renderLegalEditor(); renderHomeEditor(); renderCaptionEditor();
+          renderCatalogEditor(); renderCollectionsEditor(); renderLegalEditor(); renderHomeEditor(); renderCaptionEditor(); renderLeadTimesEditor();
           record("site_published_all");
           setGitHubStatus(syncError ? "Published, but the online order catalog could not be updated: " + syncError : "All changes published. The site updates after the deployment finishes.");
         });
@@ -509,7 +509,8 @@
       home: getHomeContent(),
       captions: read(keys.captions, {}),
       legal: getLegalContent(),
-      collections: getCollections()
+      collections: getCollections(),
+      leadTimes: getLeadTimes()
     };
     Object.keys(changes).forEach(function (key) { content[key] = changes[key]; });
     var file = (CFG.github && CFG.github.contentFile) || "site-content.json";
@@ -528,6 +529,7 @@
         if (storedContent.captions) write(keys.captions, storedContent.captions);
         if (storedContent.legal) write(keys.legal, storedContent.legal);
         if (storedContent.collections) write(keys.collections, storedContent.collections);
+        if (storedContent.leadTimes) write(keys.leadTimes, storedContent.leadTimes);
         applyHomeContent();
         return storedContent;
       });
@@ -1233,13 +1235,24 @@
     script.setAttribute("data-cf-beacon", JSON.stringify({ token: CFG.analyticsToken }));
     document.head.appendChild(script);
   }
+  function designLeadTime() {
+    var steps = $(".design-steps");
+    if (!steps || document.getElementById("design-leadtime")) return;
+    var times = getLeadTimes();
+    var note = document.createElement("section");
+    note.id = "design-leadtime";
+    note.className = "section-wrap design-leadtime";
+    note.innerHTML = '<h2>How long will it take?</h2><p>' + escapeHtml(times.custom || "Every custom piece is made to your measurements, so we confirm the timeline with you after your consultation.") + ' ' + escapeHtml(times.delivery || "Delivery takes 1–4 weeks from dispatch.") + ' <a href="legal.html#shipping">Delivery details</a></p>';
+    steps.parentNode.insertBefore(note, steps.nextSibling);
+  }
   function footer() {
+    designLeadTime();
     var host = $("#site-footer");
     if (!host) return;
     var instagram = CFG.instagram || "https://www.instagram.com/";
     customerCareButton();
     loadAnalytics();
-    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a></div><div class="footer-column"><b>Customer care</b><a href="book.html">Book a fitting</a>' + (whatsappLink("") ? '<a href="' + escapeHtml(whatsappLink("")) + '" target="_blank" rel="noopener noreferrer">WhatsApp us ↗</a>' : "") + '<a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email: ' + escapeHtml(CFG.email || "hello@example.com") + '</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div><div class="footer-column"><b>Legal</b>' + legalSections.map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
+    host.innerHTML = '<div class="footer-main"><div class="footer-about"><a class="brand" href="index.html" aria-label="' + escapeHtml(brand()) + ' home"><span class="brand-mark">✧</span><span class="brand-name">' + brandTextMarkup(brand().replace(/\s+Atelier$/i, "")) + '<small>Atelier · Lagos</small></span></a><p>One-of-one occasionwear and thoughtful finishing touches, made with feeling.</p></div><div class="footer-column"><b>Find your way</b><a href="women.html">Collection</a><a href="accessories.html">Accessories</a><a href="design.html">Custom design</a><a href="account.html">My inspiration</a><a href="account.html">Track my order</a></div><div class="footer-column"><b>Customer care</b><a href="book.html">Book a fitting</a>' + (whatsappLink("") ? '<a href="' + escapeHtml(whatsappLink("")) + '" target="_blank" rel="noopener noreferrer">WhatsApp us ↗</a>' : "") + '<a href="mailto:' + escapeHtml(CFG.email || "hello@example.com") + '">Email: ' + escapeHtml(CFG.email || "hello@example.com") + '</a><a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a></div><div class="footer-column"><b>Come say hello</b><span>' + escapeHtml(CFG.studio || "Lagos, Nigeria") + '</span><span>' + escapeHtml(CFG.hours || "Monday–Saturday, 10am–6pm") + '</span></div><div class="footer-column"><b>Legal</b>' + legalSections.map(function (name) { return '<a href="legal.html#' + name + '">' + escapeHtml(getLegalContent()[name].title) + '</a>'; }).join("") + '</div></div><div class="footer-bottom"><span>© ' + new Date().getFullYear() + " " + brandTextMarkup(brand()) + '</span><span>Made with care, and a little sparkle. <a href="admin.html">Studio</a></span></div>';
   }
 
   function accessoryArtwork(item) {
@@ -1508,6 +1521,33 @@
   function productFulfillmentLabel(item, isAccessory) {
     return productFulfillmentStatus(item, isAccessory) === "ready_to_ship" ? "Ready to ship" : "Made to order";
   }
+  var leadTimeFields = [
+    { key: "readyToShip", label: "Ready-to-ship pieces", hint: "e.g. Ready-to-ship pieces leave within 2 working days." },
+    { key: "madeToOrder", label: "Made-to-order pieces", hint: "e.g. Made to your measurements in 3–4 weeks." },
+    { key: "custom", label: "Custom design page", hint: "e.g. Custom designs take 4–6 weeks after your fitting." },
+    { key: "delivery", label: "Delivery (shown everywhere)", hint: "e.g. Delivery takes 1–4 weeks from dispatch." }
+  ];
+  function getLeadTimes() {
+    var saved = read(keys.leadTimes, null);
+    var merged = {};
+    var base = CFG.leadTimes || {};
+    leadTimeFields.forEach(function (field) {
+      var value = saved && typeof saved[field.key] === "string" ? saved[field.key] : base[field.key];
+      merged[field.key] = typeof value === "string" ? value.trim().slice(0, 300) : "";
+    });
+    return merged;
+  }
+  function leadTimeLines(readyToShip) {
+    var times = getLeadTimes();
+    var lines = [];
+    var making = readyToShip ? times.readyToShip : times.madeToOrder;
+    if (making) lines.push(making);
+    lines.push(times.delivery || "Delivery takes 1–4 weeks from dispatch.");
+    return lines;
+  }
+  function leadTimeMarkup(readyToShip) {
+    return '<p class="work-for product-spec product-leadtime"><b>How long will it take?</b> ' + leadTimeLines(readyToShip).map(escapeHtml).join(" ") + ' <a href="legal.html#shipping">Delivery details</a></p>';
+  }
   function productDetailsMarkup(item, isAccessory) {
     var status = productFulfillmentStatus(item, isAccessory);
     var details = '<p class="work-for product-price">' + productPriceMarkup(item) + (isAccessory ? ' <b>· Made with care</b>' : "") + '</p><p class="work-for product-spec"><span class="fulfillment-label fulfillment-' + status + '">' + productFulfillmentLabel(item, isAccessory) + '</span></p>';
@@ -1516,6 +1556,7 @@
     if (sizes.length) details += '<p class="work-for product-spec"><b>Sizes:</b> ' + escapeHtml(sizes.join(", ")) + '</p>';
     var stock = productStockLabel(item);
     if (stock) details += '<p class="work-for product-spec"><b>Availability:</b> ' + escapeHtml(stock) + '</p>';
+    details += leadTimeMarkup(status === "ready_to_ship");
     return details;
   }
   function card(item, isAccessory, badge) {
@@ -2333,6 +2374,26 @@
     }
     window.addEventListener("hashchange", openFromHash);
     openFromHash();
+  }
+  function renderLeadTimesEditor() {
+    var host = $("#admin-leadtimes");
+    if (!host) return;
+    var times = getLeadTimes();
+    host.innerHTML = '<div class="admin-panel"><p class="eyebrow">WHAT CUSTOMERS SEE</p><h2>Delivery and making times</h2><p class="catalog-help">This is the “How long will it take?” text on product pages and the custom design page. Leave a box empty to hide that line. Changes go to your draft; press Publish all changes to make them live.</p><form id="leadtimes-form" class="paper-form">'
+      + leadTimeFields.map(function (field) {
+        return '<label>' + escapeHtml(field.label) + '<input type="text" maxlength="300" name="' + field.key + '" value="' + escapeHtml(times[field.key]) + '" placeholder="' + escapeHtml(field.hint) + '"></label>';
+      }).join("")
+      + '<div class="product-form-actions"><button class="button" type="submit">Save delivery times to draft <span>↗</span></button><span class="home-save-message" aria-live="polite"></span></div></form></div>';
+    var form = $("#leadtimes-form", host);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var updated = {};
+      leadTimeFields.forEach(function (field) { updated[field.key] = String(form.elements[field.key].value || "").trim(); });
+      publishSiteContent({ leadTimes: updated }).then(function () {
+        $(".home-save-message", form).textContent = "Added to your draft. Nothing is live yet. Press Publish all changes at the top when you are done.";
+        setGitHubStatus("Delivery times saved to draft.");
+      });
+    });
   }
   function renderLegalEditor() {
     var host = $("#admin-legal");
@@ -3252,6 +3313,18 @@
     });
     return turnstileScriptPromise;
   }
+  function showTurnstileHelp(host, state, text) {
+    if (state.token || !document.documentElement.contains(host) || host.querySelector(".turnstile-help")) return;
+    var help = document.createElement("p");
+    help.className = "turnstile-help form-message";
+    help.innerHTML = escapeHtml(text) + ' <button type="button" class="text-link">Try again</button> · or refresh the page, turn off any ad blocker or VPN, and check your internet connection.';
+    $("button", help).addEventListener("click", function () {
+      help.remove();
+      state.token = "";
+      if (state.widgetId !== null && window.turnstile) window.turnstile.reset(state.widgetId);
+    });
+    host.appendChild(help);
+  }
   function setupAuthTurnstile(form) {
     var host = form && $("[data-auth-turnstile]", form);
     var siteKey = CFG.supabase && typeof CFG.supabase.turnstileSiteKey === "string"
@@ -3286,11 +3359,19 @@
         "expired-callback": function () {
           state.token = "";
         },
-        "error-callback": function () {
+        retry: "auto",
+        "retry-interval": 4000,
+        "refresh-expired": "auto",
+        "error-callback": function (code) {
           state.token = "";
-          state.error = "The security check failed to load. Refresh the page and try again.";
+          state.error = "";
+          console.error("Turnstile error code:", code);
+          showTurnstileHelp(host, state, "The security check hit a problem" + (code ? " (code " + code + ")" : "") + ".");
         }
       });
+      setTimeout(function () {
+        if (!state.token && document.documentElement.contains(host)) showTurnstileHelp(host, state, "The security check is taking too long.");
+      }, 15000);
     }).catch(function () {
       state.error = "The security check could not load. Check your connection and refresh the page.";
       host.textContent = state.error;
@@ -4164,6 +4245,8 @@
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-collections" hidden></section>');
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="legal">Legal</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-legal" hidden></section>');
+    $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="leadtimes">Delivery times</button>');
+    root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-leadtimes" hidden></section>');
     $(".admin-tabs", root).insertAdjacentHTML("beforeend", '<button class="admin-tab" data-tab="orders">Orders</button>');
     root.insertAdjacentHTML("beforeend", '<section class="admin-section" id="admin-orders" hidden></section>');
     $("#admin-orders", root).dataset.part = "orders";
@@ -4177,6 +4260,7 @@
     renderCatalogEditor();
     renderLegalEditor();
     renderCollectionsEditor();
+    renderLeadTimesEditor();
     $$(".admin-tab", root).forEach(function (tab) {
       tab.addEventListener("click", function () {
         var target = onlineTabTarget(tab.dataset.tab);

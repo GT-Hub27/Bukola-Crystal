@@ -1456,3 +1456,9 @@ body[data-page="women"] .work-grid .work-image,body[data-page="accessories"] .wo
 .auth-choice { padding: 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); text-align: center; max-width: 520px; margin: 0 auto; }
 .auth-choice-buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 .auth-choice .button-ghost { background: transparent; color: var(--plum); border: 1px solid var(--plum); }
+
+.product-leadtime a { text-decoration: underline; color: var(--plum); }
+.design-leadtime { padding-top: 8px; padding-bottom: 28px; text-align: center; }
+.design-leadtime h2 { font-size: 1.4rem; margin-bottom: 6px; }
+.design-leadtime p { max-width: 640px; margin: 0 auto; color: var(--muted); }
+.design-leadtime a { text-decoration: underline; color: var(--plum); }
