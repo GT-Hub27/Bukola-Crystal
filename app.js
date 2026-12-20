@@ -3858,17 +3858,46 @@
     var hash = location.hash.replace("#", "");
     var start = hash === "cart-section" ? "bag" : /^(saved|orders|fittings|profile)$/.test(hash) ? hash : (new URLSearchParams(location.search).get("payment") === "returned" ? "orders" : "saved");
     show(start);
-    // Long order lists: show the latest 5 first.
-    var cards = $$(".account-order-list > .account-order-card", dashboard);
-    if (cards.length > 5) {
-      cards.slice(5).forEach(function (card) { card.hidden = true; });
-      var more = document.createElement("button");
-      more.type = "button";
-      more.className = "admin-btn account-show-more";
-      more.textContent = "Show all " + cards.length + " orders";
-      more.addEventListener("click", function () { cards.forEach(function (card) { card.hidden = false; }); more.remove(); });
-      cards[0].parentNode.appendChild(more);
+    setupOrderBrowser(dashboard);
+  }
+  function setupOrderBrowser(dashboard) {
+    var list = $(".account-order-list", dashboard);
+    var cards = list ? $$(":scope > .account-order-card", list) : [];
+    if (!list || !cards.length) return;
+    var section = list.parentNode;
+    var state = { mode: "swipe", filter: "all" };
+    var groups = [["all", "All orders"], ["awaiting", "Awaiting payment"], ["processing", "Being prepared"], ["shipped", "Shipped"], ["delivered", "Delivered"], ["cancelled", "Cancelled or refunded"]];
+    var bar = document.createElement("div");
+    bar.className = "orders-filter";
+    bar.innerHTML = '<label>Show <select aria-label="Filter orders">' + groups.map(function (group) { return '<option value="' + group[0] + '">' + group[1] + '</option>'; }).join("") + '</select></label><button type="button" class="admin-btn orders-back" hidden>← Back to swipe view</button><span class="orders-hint" aria-hidden="true">Swipe to see more →</span>';
+    list.parentNode.insertBefore(bar, list);
+    var tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "orders-more-tile";
+    list.appendChild(tile);
+    var empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "No orders match this filter.";
+    empty.hidden = true;
+    list.parentNode.insertBefore(empty, list.nextSibling);
+    function render() {
+      var matching = cards.filter(function (card) { return state.filter === "all" || card.dataset.orderGroup === state.filter; });
+      var limit = state.mode === "swipe" ? 5 : matching.length;
+      cards.forEach(function (card) { card.hidden = matching.indexOf(card) === -1 || matching.indexOf(card) >= limit; });
+      list.classList.toggle("orders-swipe", state.mode === "swipe");
+      list.classList.toggle("orders-grid", state.mode === "grid");
+      var rest = matching.length - 5;
+      tile.hidden = !(state.mode === "swipe" && rest > 0);
+      tile.innerHTML = 'See the rest of the orders<br><small>' + rest + ' more</small>';
+      $(".orders-back", bar).hidden = state.mode !== "grid";
+      $(".orders-hint", bar).hidden = state.mode !== "swipe" || matching.length < 2;
+      empty.hidden = matching.length > 0;
+      list.scrollLeft = 0;
     }
+    $("select", bar).addEventListener("change", function (event) { state.filter = event.target.value; render(); });
+    tile.addEventListener("click", function () { state.mode = "grid"; render(); });
+    $(".orders-back", bar).addEventListener("click", function () { state.mode = "swipe"; render(); section.scrollIntoView({ block: "start" }); });
+    render();
   }
   function orderHelpMarkup(order, requests, requestsOn) {
     var mine = requests.filter(function (request) { return request.order_id === order.id; });
@@ -3971,7 +4000,7 @@
           : order.payment_status === "refunded"
             ? '<p class="account-order-payment">Refund recorded · ' + escapeHtml(formatPaymentAmount(order.payment_amount, order.payment_currency)) + '</p>'
             : '<p class="account-order-payment">Payment pending</p>';
-        return '<article class="account-order-card"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><ul class="account-order-items">' + items.map(function (item) {
+        return '<article class="account-order-card" data-order-group="' + (order.status === "cancelled" || order.payment_status === "refunded" ? "cancelled" : order.payment_status !== "paid" ? "awaiting" : order.status === "shipped" ? "shipped" : order.status === "delivered" ? "delivered" : "processing") + '"><div class="account-order-heading"><div><p class="eyebrow">ORDER ' + escapeHtml(order.id.slice(0, 8).toUpperCase()) + '</p><h3>' + escapeHtml(orderStatusLabel(order.status)) + '</h3></div><time>' + escapeHtml(formatDate(order.created_at)) + '</time></div><ul class="account-order-items">' + items.map(function (item) {
           var image = item.image ? '<img class="order-item-image" src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.product_name) + '" loading="lazy">' : '<span class="order-item-image order-item-image-empty" aria-hidden="true"></span>';
           return '<li><span class="order-item-product">' + image + '<span>' + escapeHtml(item.product_name) + ' × ' + Number(item.quantity) + (item.size ? '<small class="order-item-fulfillment">Size: ' + escapeHtml(item.size) + '</small>' : '') + '<small class="order-item-fulfillment">' + (item.fulfillment_status === "ready_to_ship" ? "Ready to ship" : "Made to order") + '</small></span></span><b>' + formatPrice(item.line_total) + '</b></li>';
         }).join("") + '</ul><div class="account-order-total"><span>Total</span><b>' + formatPrice(order.subtotal) + '</b></div>' + paymentMarkup + trackingMarkup + cancellationDetailsMarkup("order", order) + orderHelpMarkup(order, myRequests, requestsOn) + '<details class="order-status-history"><summary>Status updates</summary><ol>' + timeline + '</ol></details></article>';

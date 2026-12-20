@@ -1542,3 +1542,17 @@ body[data-page="women"] .work-grid .work-image,body[data-page="accessories"] .wo
 .account-dashboard > section[hidden] { display: none; }
 .account-cart, .account-orders, .account-saved, .account-consultations, .account-profile { margin-top: 0; border-top: 0; padding-top: 8px; }
 .account-show-more { display: block; margin: 16px auto 0; }
+
+/* Orders: swipe view (latest 5) and grid view (all) */
+.orders-filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 4px 0 14px; }
+.orders-filter select { margin-left: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); color: var(--ink); font: inherit; }
+.orders-hint { margin-left: auto; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.account-order-list.orders-swipe { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
+.account-order-list.orders-swipe > .account-order-card { flex: 0 0 min(86%, 380px); scroll-snap-align: start; }
+.account-order-list.orders-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.account-order-list .account-order-card[hidden] { display: none; }
+.orders-more-tile { flex: 0 0 220px; align-self: stretch; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; border: 2px dashed var(--plum); border-radius: 14px; background: var(--paper); color: var(--plum); font: inherit; font-weight: 600; cursor: pointer; }
+.orders-more-tile[hidden] { display: none; }
+.account-order-list.orders-grid .orders-more-tile { display: none; }
+@media (max-width: 900px) { .account-order-list.orders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .account-order-list.orders-grid { grid-template-columns: 1fr; } }
