@@ -81,9 +81,21 @@
         "name": "Celeste",
         "category": "Celebration",
         "image": "assets/img-3.jpg",
+        "images": [
+          "assets/img-3.jpg"
+        ],
         "tagline": "Softness, with a little fire.",
-        "recipient": "the one celebrating herself.",
         "description": "Romantic lace and a confident silhouette, balanced with the details that make it yours.",
+        "price": 200000,
+        "salePrice": null,
+        "priceCurrency": "NGN",
+        "sizes": [],
+        "quantity": null,
+        "fulfillmentStatus": "ready_to_ship",
+        "isNew": false,
+        "bestSeller": true,
+        "recipient": "the one celebrating herself.",
+        "showOnHome": false,
         "relatedAccessories": [
           "beaded-headwrap",
           "cowrie-necklace",
@@ -362,33 +374,33 @@
           "name": "The Atelier Muse",
           "detail": "A custom look for her moment",
           "image": "assets/admin-upload-mwx1va7o-xampu0.jpg",
+          "alt": "A custom Bukola Crystal occasion look",
           "images": [
             "assets/admin-upload-mwx1va7o-xampu0.jpg",
             "assets/admin-upload-mwx1vbwv-io21ga.jpg"
-          ],
-          "alt": "A custom Bukola Crystal occasion look"
+          ]
         },
         {
           "id": "celebration-muse",
           "name": "The Celebration Muse",
           "detail": "Made to move, made to remember",
           "image": "assets/admin-upload-mwxun5a6-mpaptk.jpg",
+          "alt": "A colourful made-to-measure Bukola Crystal look",
           "images": [
             "assets/admin-upload-mwxun5a6-mpaptk.jpg",
             "assets/admin-upload-mwxun71l-cq7xfb.jpg"
-          ],
-          "alt": "A colourful made-to-measure Bukola Crystal look"
+          ]
         },
         {
           "id": "evening-muse",
           "name": "The Evening Muse",
           "detail": "A little sparkle, all her own",
           "image": "assets/admin-upload-mwxs3seu-l1htqf.jpg",
+          "alt": "An evening look from Bukola Crystal Atelier",
           "images": [
             "assets/admin-upload-mwxs3seu-l1htqf.jpg",
             "assets/admin-upload-mwxs3uye-3zgtsc.jpg"
-          ],
-          "alt": "An evening look from Bukola Crystal Atelier"
+          ]
         }
       ]
     },
@@ -397,7 +409,7 @@
         "label": "Explore Spring Bloom",
         "href": "spring-bloom.html",
         "media": [
-          "assets/admin-upload-mxv2jy9l-soukpg.mp4"
+          "assets/admin-upload-mxvvfi63-qdzhjl.mp4"
         ]
       },
       "glow": {
@@ -501,5 +513,11 @@
       "page": "golden-harmattan.html",
       "builtIn": true
     }
-  ]
+  ],
+  "leadTimes": {
+    "readyToShip": "",
+    "madeToOrder": "",
+    "custom": "",
+    "delivery": ""
+  }
 }
