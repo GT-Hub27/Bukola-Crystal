@@ -3818,6 +3818,58 @@
       });
     });
   }
+  function setupAccountTabs(root, counts) {
+    var dashboard = $(".account-dashboard", root);
+    var shortcuts = dashboard && $(".account-shortcuts", dashboard);
+    if (!dashboard || !shortcuts || $(".account-tabs", dashboard)) return;
+    var defs = [
+      { key: "saved", label: "Saved inspiration", el: $(".account-saved", dashboard), count: counts.saved },
+      { key: "bag", label: "My bag", el: $(".account-cart", dashboard), count: counts.bag },
+      { key: "orders", label: "Orders", el: $(".account-orders", dashboard), count: counts.orders },
+      { key: "fittings", label: "Fittings", el: $(".account-consultations", dashboard), count: counts.fittings },
+      { key: "profile", label: "Profile & measurements", el: $(".account-profile", dashboard) }
+    ].filter(function (def) { return def.el; });
+    if (!defs.length) return;
+    var nav = document.createElement("nav");
+    nav.className = "account-tabs";
+    nav.setAttribute("aria-label", "Your account");
+    nav.setAttribute("role", "tablist");
+    nav.innerHTML = defs.map(function (def) {
+      return '<button type="button" role="tab" class="account-tab" data-account-tab="' + def.key + '">' + escapeHtml(def.label) + (typeof def.count === "number" ? ' <span class="account-tab-count">' + def.count + '</span>' : "") + '</button>';
+    }).join("");
+    shortcuts.parentNode.insertBefore(nav, shortcuts.nextSibling);
+    function show(key) {
+      if (!defs.some(function (def) { return def.key === key; })) key = defs[0].key;
+      defs.forEach(function (def) { def.el.hidden = def.key !== key; });
+      $$(".account-tab", nav).forEach(function (button) {
+        var on = button.dataset.accountTab === key;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-selected", String(on));
+      });
+      try { history.replaceState(null, "", location.pathname + location.search + "#" + (key === "bag" ? "cart-section" : key)); } catch (error) {}
+    }
+    nav.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-account-tab]");
+      if (button) show(button.dataset.accountTab);
+    });
+    $$('a[href="#cart-section"]', dashboard).forEach(function (link) {
+      link.addEventListener("click", function (event) { event.preventDefault(); show("bag"); });
+    });
+    var hash = location.hash.replace("#", "");
+    var start = hash === "cart-section" ? "bag" : /^(saved|orders|fittings|profile)$/.test(hash) ? hash : (new URLSearchParams(location.search).get("payment") === "returned" ? "orders" : "saved");
+    show(start);
+    // Long order lists: show the latest 5 first.
+    var cards = $$(".account-order-list > .account-order-card", dashboard);
+    if (cards.length > 5) {
+      cards.slice(5).forEach(function (card) { card.hidden = true; });
+      var more = document.createElement("button");
+      more.type = "button";
+      more.className = "admin-btn account-show-more";
+      more.textContent = "Show all " + cards.length + " orders";
+      more.addEventListener("click", function () { cards.forEach(function (card) { card.hidden = false; }); more.remove(); });
+      cards[0].parentNode.appendChild(more);
+    }
+  }
   function orderHelpMarkup(order, requests, requestsOn) {
     var mine = requests.filter(function (request) { return request.order_id === order.id; });
     var buttons = '<div class="order-help-actions"><button class="admin-btn" type="button" data-receipt="' + escapeHtml(order.id) + '">View or print receipt</button>';
@@ -3940,6 +3992,7 @@
       var refreshPaymentStatus = $("#refresh-payment-status", root);
       if (refreshPaymentStatus) refreshPaymentStatus.addEventListener("click", function () { renderSupabaseAccount(root); });
       setupCustomerProfile(root);
+      setupAccountTabs(root, { saved: savedCount, bag: cartItemCount(supabaseCartRows), orders: orders.length, fittings: consultations.length });
       setupCancellationRequests(root);
       setupOrderHelp(root, orders, customerName);
       setupSupabaseCheckout(root);

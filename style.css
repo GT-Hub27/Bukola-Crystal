@@ -1531,3 +1531,14 @@ body[data-page="women"] .work-grid .work-image,body[data-page="accessories"] .wo
 .order-help-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .order-help-actions a.admin-btn { text-decoration: none; display: inline-block; }
 .order-request-status { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--plum); background: var(--paper); }
+
+/* Account tabs */
+.account-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 6px 0 22px; padding-bottom: 2px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.account-tabs::-webkit-scrollbar { display: none; }
+.account-tab { flex: 0 0 auto; padding: 12px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 13px; letter-spacing: .04em; cursor: pointer; white-space: nowrap; }
+.account-tab.active { color: var(--plum); border-bottom-color: var(--plum); font-weight: 600; }
+.account-tab-count { display: inline-block; min-width: 20px; padding: 1px 6px; margin-left: 4px; border-radius: 99px; background: var(--paper); font-size: 11px; text-align: center; }
+.account-tab.active .account-tab-count { background: var(--plum); color: #fff; }
+.account-dashboard > section[hidden] { display: none; }
+.account-cart, .account-orders, .account-saved, .account-consultations, .account-profile { margin-top: 0; border-top: 0; padding-top: 8px; }
+.account-show-more { display: block; margin: 16px auto 0; }
